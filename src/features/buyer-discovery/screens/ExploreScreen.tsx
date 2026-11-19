@@ -1,6 +1,6 @@
 import { router, Stack, type Href } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Keyboard, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
@@ -15,14 +15,13 @@ import { Icon } from '@/components/common/Icon';
 import { StateView } from '@/components/feedback/StateView';
 import type { StorefrontSummary } from '@/core/api/types';
 import { colors, easeOut, fonts, tabular } from '@/theme';
-import { daypart, MEAL_WORD, Section, Signboard, useLightStatusBar } from '@/ui';
+import { daypart, MEAL_WORD, Signboard, useLightStatusBar } from '@/ui';
 import { AssistantButton } from '@/features/assistant/components/AssistantButton';
-import { cartCount, useAddToCart, useCart, useSetCartQuantity } from '@/features/cart/cart-api';
+import { cartCount, useCart } from '@/features/cart/cart-api';
 import { ActiveOrderCard, CartBar, CartSheet } from '@/features/cart/components/cart-parts';
 import { useCustomerOrders } from '@/features/orders/hooks/useOrders';
 import { useAuthStore } from '@/store/auth-store';
-import { menuItemQuery, storefrontQuery } from '../discovery-filters';
-import { DishTile } from '../components/dish-parts';
+import { storefrontQuery } from '../discovery-filters';
 import {
   CartButton,
   LocationButton,
@@ -30,10 +29,9 @@ import {
   SearchSuggestions,
 } from '../components/explore-header';
 import { AreaSheet, SortSheet } from '../components/filter-sheets';
-import { CategoryRail, ExploreSkeleton, NearbyCard, StallRow } from '../components/stall-parts';
+import { CategoryRail, ExploreSkeleton, StallRow } from '../components/stall-parts';
 import {
   useMarketplaceCategories,
-  useMenuItems,
   useServiceAreas,
   useStorefronts,
 } from '../discovery-api';
@@ -60,8 +58,6 @@ function toRows(list: StorefrontSummary[]): Row[] {
   return rows;
 }
 
-/** Dishes shown in the grid before "Xem cả … món". */
-const DISH_PREVIEW = 6;
 /** Scrolled this far, the signboard is gone and the compact bar takes over. */
 const SIGN_GONE = 210;
 
@@ -70,17 +66,14 @@ const SIGN_GONE = 210;
  * - an orange shop sign runs under the status bar: where you pick up, the assistant and the
  *   cart on top, the meal question in sign lettering, how many licensed stalls are open;
  * - the search capsule lies across the sign's lower edge and suggests searches while focused;
- * - an order in progress, then category discs, dishes as a two-column photo grid with mango
- *   price stickers, open stalls as wide cards carrying their slot plates;
- * - every stall last, with its filters, open ones before closed;
+ * - an order in progress, then category discs;
+ * - stalls only (dishes are picked inside a stall), open ones before closed, with the filters
+ *   and the way to the map right above; slot plates show once a stall is opened;
  * - once the sign scrolls away a compact orange bar keeps the pickup ward and the cart in reach;
  *   the cart floats at the bottom as soon as it has something in it.
  */
 export function ExploreScreen() {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const cardWidth = Math.min(300, Math.round(width * 0.76));
-  const tileWidth = Math.floor((width - 40 - 14) / 2);
   const reduceMotion = useReducedMotion();
   useLightStatusBar();
 
@@ -94,12 +87,6 @@ export function ExploreScreen() {
 
   const isCustomer = useAuthStore((s) => s.user?.role_code === 'CUSTOMER');
   const cart = useCart().data;
-  const setQty = useSetCartQuantity();
-  const addToCart = useAddToCart();
-  const qtyById = useMemo(
-    () => new Map((cart?.items ?? []).map((l) => [l.menuItemId, l.quantity])),
-    [cart],
-  );
   // The newest order still in progress, for the card at the top (buyers only).
   const activeOrders = useCustomerOrders(
     { status: ['PENDING_PAYMENT', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'], page: 1, pageSize: 1 },
@@ -109,8 +96,6 @@ export function ExploreScreen() {
 
   const text = query.trim() || undefined;
   const storefronts = useStorefronts(storefrontQuery(filters, position, query, sort));
-  // Dishes only from stalls open now: everything in this grid can be ordered this minute
-  const dishes = useMenuItems(menuItemQuery({ ...filters, openNow: true }, query));
   const categories = useMarketplaceCategories();
   const areas = useServiceAreas();
   const wardName = position
@@ -121,14 +106,10 @@ export function ExploreScreen() {
   const list = useMemo(() => storefronts.data ?? [], [storefronts.data]);
   const rows = useMemo(() => toRows(list), [list]);
   const openCount = useMemo(() => list.filter((s) => s.isOpenNow).length, [list]);
-  const nearbyOpen = useMemo(() => list.filter((s) => s.isOpenNow).slice(0, 5), [list]);
-  const dishList = useMemo(() => dishes.data ?? [], [dishes.data]);
-  const dishNames = useMemo(
-    () => [...new Set(dishList.map((d) => d.itemName))].slice(0, 6),
-    [dishList],
+  const popular = useMemo(
+    () => (categories.data ?? []).slice(0, 6).map((c) => c.categoryName),
+    [categories.data],
   );
-  const [allDishes, setAllDishes] = useState(false);
-  const shownDishes = allDishes ? dishList : dishList.slice(0, DISH_PREVIEW);
   const [sheet, setSheet] = useState<'area' | 'sort' | 'cart' | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -146,9 +127,6 @@ export function ExploreScreen() {
 
   const openStall = useCallback((storefrontId: number) => {
     router.push(`/customer/explore/stores/${storefrontId}` as Href);
-  }, []);
-  const openDish = useCallback((menuItemId: number) => {
-    router.push(`/customer/explore/items/${menuItemId}` as Href);
   }, []);
   const openMap = () => router.push('/customer/explore/map' as Href);
 
@@ -197,7 +175,7 @@ export function ExploreScreen() {
       {showSuggestions ? (
         <SearchSuggestions
           recent={recent}
-          popular={dishNames}
+          popular={popular}
           onPick={runSearch}
           onClearRecent={clearRecent}
         />
@@ -210,67 +188,6 @@ export function ExploreScreen() {
         selected={categoryId}
         onSelect={(id) => setFilters({ categoryId: id })}
       />
-
-      {dishList.length ? (
-        <Section
-          title={text ? 'Món khớp tìm kiếm' : 'Món đang bán'}
-          note={text ? undefined : 'Chạm + là vào giỏ, tới quầy là có món.'}
-        >
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 20, paddingHorizontal: 20 }}>
-            {shownDishes.map((item) => (
-              <DishTile
-                key={item.menuItemId}
-                item={item}
-                width={tileWidth}
-                quantity={qtyById.get(item.menuItemId) ?? 0}
-                onAdd={() => addToCart(item)}
-                onQuantity={(n) => setQty.mutate({ menuItemId: item.menuItemId, quantity: n })}
-                onOpen={() => openDish(item.menuItemId)}
-              />
-            ))}
-          </View>
-          {dishList.length > DISH_PREVIEW ? (
-            <Pressable
-              onPress={() => setAllDishes((v) => !v)}
-              accessibilityRole="button"
-              style={({ pressed }) => ({
-                marginHorizontal: 20,
-                minHeight: 48,
-                borderRadius: 24,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'row',
-                gap: 6,
-                backgroundColor: pressed ? colors.brandTint : colors.kerbPaint,
-                borderWidth: 1.5,
-                borderColor: colors.brandTint,
-              })}
-            >
-              <Text style={[{ fontFamily: fonts.heavy, fontSize: 15, color: colors.primary }, tabular]}>
-                {allDishes ? 'Thu gọn' : `Xem cả ${dishList.length} món`}
-              </Text>
-              <Icon sf={allDishes ? 'chevron.up' : 'chevron.down'} md={allDishes ? 'expand_less' : 'expand_more'} size={14} color={colors.primary} />
-            </Pressable>
-          ) : null}
-        </Section>
-      ) : null}
-
-      {!text && nearbyOpen.length > 0 ? (
-        <Section title="Đang mở cửa" note={`${openCount}/${list.length} quán`} action={{ label: 'Bản đồ', onPress: openMap }}>
-          <FlatList
-            horizontal
-            data={nearbyOpen}
-            keyExtractor={(s) => String(s.storefrontId)}
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={cardWidth + 14}
-            decelerationRate="fast"
-            contentContainerStyle={{ paddingHorizontal: 20, gap: 14, paddingBottom: 14 }}
-            renderItem={({ item }) => (
-              <NearbyCard stall={item} width={cardWidth} onPress={() => openStall(item.storefrontId)} />
-            )}
-          />
-        </Section>
-      ) : null}
 
       {/* Every stall, with the filters that act on this list right above it */}
       <View style={{ gap: 14 }}>
@@ -304,13 +221,14 @@ export function ExploreScreen() {
             trailingChevron
             onPress={() => setSheet('sort')}
           />
+          <Chip label="Bản đồ" icon={{ sf: 'map', md: 'map' }} onPress={openMap} />
         </View>
       </View>
     </View>
   );
 
   const emptyState = storefronts.isPending ? (
-    <ExploreSkeleton cardWidth={cardWidth} />
+    <ExploreSkeleton />
   ) : storefronts.isError ? (
     <StateView
       tone="danger"
@@ -385,10 +303,7 @@ export function ExploreScreen() {
         }
         ListEmptyComponent={emptyState}
         refreshing={storefronts.isRefetching}
-        onRefresh={() => {
-          void storefronts.refetch();
-          void dishes.refetch();
-        }}
+        onRefresh={() => void storefronts.refetch()}
       />
 
       {/* Compact sign: the pickup ward and the cart, once the big sign has scrolled away */}
