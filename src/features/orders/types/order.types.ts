@@ -8,7 +8,7 @@ export type OrderStatus =
   | 'COMPLETED'
   | 'CANCELLED';
 
-export type PaymentProvider = 'MOMO' | 'ZALOPAY';
+export type PaymentProvider = 'MOMO' | 'ZALOPAY' | 'PAYOS';
 export type RefundStatus = 'PENDING' | 'SUCCESS' | 'FAILED';
 
 export interface OrderItem {

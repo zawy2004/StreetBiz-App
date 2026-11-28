@@ -6,6 +6,7 @@ import { Alert, FlatList, Pressable, RefreshControl, Text, TextInput, View } fro
 import { KeyValueList, Segments } from '@/components/common/Blocks';
 import { Button } from '@/components/common/Button';
 import { Icon } from '@/components/common/Icon';
+import { ProtectedFileTile } from '@/components/common/ProtectedFile';
 import { Banner } from '@/components/feedback/Banner';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
@@ -97,6 +98,7 @@ export function WardFinanceListScreen() {
                 </Pressable>
               ) : null}
             </View>
+            <ReceiptsShortcut />
             <Segments<'OWING' | 'ALL'> value={only} onChange={setOnly} options={[{ key: 'OWING', label: 'Còn nợ', count: owing }, { key: 'ALL', label: 'Tất cả', count: all.length }]} />
           </View>
         }
@@ -152,7 +154,7 @@ function Tally({ label, value, wash, ink }: { label: string; value: string; wash
   );
 }
 
-type Target = { kind: 'fee'; item: WardFeeItem; action: 'pay' | 'adjust' | 'waive' } | { kind: 'penalty'; item: WardPenaltyItem; action: 'pay' | 'waive' } | { kind: 'deposit' } | { kind: 'price' };
+type Target = { kind: 'fee'; item: WardFeeItem; action: 'pay' | 'adjust' | 'waive' } | { kind: 'penalty'; item: WardPenaltyItem; action: 'pay' | 'waive' | 'annul' } | { kind: 'deposit' } | { kind: 'price' };
 
 /**
  * W19 Thu phí một hợp đồng: instalments and penalties with what the ward may do to each — record
@@ -290,6 +292,8 @@ export function WardFinanceDetailScreen() {
                       <Button label="Thu tại chỗ" variant="sign" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'pay' })} style={{ flex: 1 }} />
                       <Button label="Miễn phạt" variant="secondary" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'waive' })} style={{ flex: 1 }} />
                     </View>
+                  ) : p.status === 'PAID' ? (
+                    <Button label="Quyết định đã bị huỷ" variant="secondary" icon={{ sf: 'arrow.uturn.backward', md: 'undo' }} onPress={() => setTarget({ kind: 'penalty', item: p, action: 'annul' })} />
                   ) : null}
                 </View>
               );
@@ -339,6 +343,7 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
       if (target.kind === 'fee' && target.action === 'adjust') return wardFinanceApi.adjustFeeItem(target.item.feeItemId, { newAmount: amount ? Number(amount) : null, newDueDate: dueDate || null, reason: reason.trim() });
       if (target.kind === 'fee' && target.action === 'waive') return wardFinanceApi.waiveFeeItem(target.item.feeItemId, reason.trim());
       if (target.kind === 'penalty' && target.action === 'waive') return wardFinanceApi.waivePenalty(target.item.penaltyId, reason.trim());
+      if (target.kind === 'penalty' && target.action === 'annul') return wardFinanceApi.annulPaidPenalty(target.item.penaltyId, reason.trim());
       if (target.kind === 'deposit') return wardFinanceApi.refundDeposit(d.contractId, { amount: Number(amount), method, reference: reference.trim() || null, deductionReason: Number(amount) < d.depositPaid ? reason.trim() : null });
       return wardFinanceApi.setSlotPrice(d.slotId, amount ? Number(amount) : null, reason.trim());
     },
@@ -353,11 +358,12 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
   const isPay = (target.kind === 'fee' || target.kind === 'penalty') && target.action === 'pay';
   const isWaive = (target.kind === 'fee' || target.kind === 'penalty') && target.action === 'waive';
   const isAdjust = target.kind === 'fee' && target.action === 'adjust';
-  const title = isPay ? 'Ghi nhận thu tại chỗ' : isWaive ? 'Miễn khoản này' : isAdjust ? 'Điều chỉnh kỳ phí' : target.kind === 'deposit' ? 'Hoàn tiền cọc' : 'Giá riêng của ô';
+  const isAnnul = target.kind === 'penalty' && target.action === 'annul';
+  const title = isPay ? 'Ghi nhận thu tại chỗ' : isWaive ? 'Miễn khoản này' : isAnnul ? 'Ghi nhận quyết định đã bị huỷ' : isAdjust ? 'Điều chỉnh kỳ phí' : target.kind === 'deposit' ? 'Hoàn tiền cọc' : 'Giá riêng của ô';
   const money = target.kind === 'fee' ? target.item.amount : target.kind === 'penalty' ? target.item.amount : null;
   const valid = isPay
     ? reference.trim().length > 0
-    : isWaive
+    : isWaive || isAnnul
       ? reason.trim().length > 0
       : isAdjust
         ? reason.trim().length > 0 && (!!amount || !!dueDate)
@@ -373,7 +379,7 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
     <View style={{ padding: 16, gap: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, borderWidth: 2, borderColor: colors.sign, boxShadow: shadow.raised }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.signTint, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon sf={isPay ? 'banknote.fill' : isWaive ? 'hand.raised.fill' : isAdjust ? 'slider.horizontal.3' : target.kind === 'deposit' ? 'arrow.uturn.backward' : 'tag.fill'} md={isPay ? 'payments' : isWaive ? 'back_hand' : isAdjust ? 'tune' : target.kind === 'deposit' ? 'undo' : 'sell'} size={19} color={colors.sign} />
+          <Icon sf={isPay ? 'banknote.fill' : isWaive ? 'hand.raised.fill' : isAnnul ? 'arrow.uturn.backward' : isAdjust ? 'slider.horizontal.3' : target.kind === 'deposit' ? 'arrow.uturn.backward' : 'tag.fill'} md={isPay ? 'payments' : isWaive ? 'back_hand' : isAnnul ? 'undo' : isAdjust ? 'tune' : target.kind === 'deposit' ? 'undo' : 'sell'} size={19} color={colors.sign} />
         </View>
         <Text accessibilityRole="header" style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 17, color: colors.ink }}>{title}</Text>
       </View>
@@ -399,11 +405,181 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
         </>
       ) : null}
       {target.kind === 'price' ? <TextField label={`Giá riêng (/${d.rentalMode === 'STANDARD' ? 'tháng' : 'ngày'})`} optional value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" hint="Để trống để dùng lại giá tuyến" /> : null}
-      {!isPay ? <TextField label={target.kind === 'deposit' ? 'Lý do trừ cọc (nếu hoàn thiếu)' : 'Lý do'} value={reason} onChangeText={setReason} multiline /> : null}
+      {!isPay ? <TextField label={target.kind === 'deposit' ? 'Lý do trừ cọc (nếu hoàn thiếu)' : isAnnul ? 'Lý do huỷ quyết định' : 'Lý do'} value={reason} onChangeText={setReason} multiline maxLength={500} /> : null}
+      {isAnnul ? (
+        <Banner tone="neutral">Khoản phạt chuyển sang Đã huỷ. Số tiền hộ đã nộp do Kho bạc hoàn trả, StreetBiz không giữ tiền này; khi Kho bạc đã hoàn, ghi nhận ở Báo cáo thu → Cần hoàn tiền.</Banner>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Huỷ" variant="secondary" onPress={onDone} style={{ flex: 1 }} />
         <Button label="Xác nhận" variant="sign" loading={run.isPending} disabled={!valid} onPress={confirm} style={{ flex: 1.4 }} />
       </View>
     </View>
+  );
+}
+
+const RECEIPT_STATE = {
+  SUBMITTED: { label: 'Chờ kiểm tra', tone: 'pending' },
+  ACCEPTED: { label: 'Đã ghi nhận', tone: 'ok' },
+  REJECTED: { label: 'Chưa chấp nhận', tone: 'danger' },
+} as const;
+
+export const PENALTY_RECEIPTS_KEY = ['ward', 'finance', 'penalty-receipts'] as const;
+
+/**
+ * Biên lai nộp phạt. Households pay fines to the State Treasury and send the receipt here;
+ * StreetBiz never collects them. The officer matches each receipt with the Treasury, then records
+ * the fine as paid (the household gets its invoice) or sends the receipt back with the reason.
+ */
+export function PenaltyReceiptsScreen() {
+  const cache = useQueryClient();
+  const list = useQuery({ queryKey: PENALTY_RECEIPTS_KEY, queryFn: () => wardFinanceApi.penaltyReceipts() });
+  const [view, setView] = useState<'WAITING' | 'DONE'>('WAITING');
+  const [open, setOpen] = useState<{ kind: 'ACCEPT' | 'REJECT'; receiptId: number } | null>(null);
+  const [note, setNote] = useState('');
+  const close = () => {
+    setOpen(null);
+    setNote('');
+  };
+  const decide = useMutation({
+    mutationFn: ({ kind, receiptId }: { kind: 'ACCEPT' | 'REJECT'; receiptId: number }) =>
+      kind === 'ACCEPT' ? wardFinanceApi.acceptPenaltyReceipt(receiptId, note.trim() || null) : wardFinanceApi.rejectPenaltyReceipt(receiptId, note.trim()),
+    onSuccess: async (r) => {
+      showToast(r.message);
+      await cache.invalidateQueries({ queryKey: ['ward', 'finance'] });
+      await cache.invalidateQueries({ queryKey: ['ward', 'reports'] });
+      close();
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
+
+  const all = list.data ?? [];
+  const waiting = all.filter((r) => r.receipt.status === 'SUBMITTED');
+  const shown = view === 'WAITING' ? waiting : all.filter((r) => r.receipt.status !== 'SUBMITTED');
+
+  return (
+    <Screen gap={14} onRefresh={() => void list.refetch()} refreshing={list.isRefetching}>
+      <Stack.Screen options={{ title: 'Biên lai nộp phạt' }} />
+      <Banner tone="info">Hộ nộp tiền phạt vào Kho bạc rồi gửi biên lai. Đối chiếu với Kho bạc trước khi ghi nhận; StreetBiz không thu tiền phạt.</Banner>
+      <Segments<'WAITING' | 'DONE'>
+        value={view}
+        onChange={(v) => {
+          close();
+          setView(v);
+        }}
+        options={[
+          { key: 'WAITING', label: 'Chờ kiểm tra', count: waiting.length },
+          { key: 'DONE', label: 'Đã xử lý', count: all.length - waiting.length },
+        ]}
+      />
+      {list.isPending ? (
+        <ListSkeleton rows={2} height={180} />
+      ) : list.isError ? (
+        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+      ) : shown.length === 0 ? (
+        <StateView
+          icon={{ sf: 'doc.text.magnifyingglass', md: 'receipt_long' }}
+          tone="neutral"
+          title={view === 'WAITING' ? 'Không có biên lai nào đang chờ' : 'Chưa xử lý biên lai nào'}
+          body={view === 'WAITING' ? 'Biên lai mới hộ gửi sẽ hiện ở đây.' : 'Biên lai đã ghi nhận hoặc trả lại sẽ hiện ở đây.'}
+        />
+      ) : (
+        shown.map((row) => {
+          const r = row.receipt;
+          const state = RECEIPT_STATE[r.status];
+          const mine = open?.receiptId === r.receiptId ? open : null;
+          return (
+            <View key={r.receiptId} style={{ padding: 16, gap: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontFamily: fonts.bold, fontSize: 15.5, lineHeight: 21, color: colors.ink }}>{row.vendorName ?? 'Hộ kinh doanh'}</Text>
+                  <Text style={[text.footnote, { color: colors.muted }]}>{row.violationLabel}</Text>
+                </View>
+                <StatusPill label={state.label} tone={state.tone} />
+              </View>
+              <Text style={[sign.price, tabular, { color: colors.ink }]}>{formatVnd(row.amount)}</Text>
+              <View style={{ flexDirection: 'row', gap: 14 }}>
+                <ProtectedFileTile fileUrl={r.receiptUrl} label="Biên lai" />
+                <View style={{ flex: 1, gap: 3 }}>
+                  {row.decisionNumber ? <Text style={[text.footnote, { color: colors.ink }]}>QĐ số {row.decisionNumber}</Text> : null}
+                  {row.slotCode ? <Plate code={row.slotCode} /> : null}
+                  <Text style={[text.footnote, tabular, { color: colors.ink }]}>Nộp ngày {formatVietnamDate(r.paidOn)}</Text>
+                  {r.reference ? <Text style={[text.footnote, { color: colors.ink }]}>Số chứng từ: {r.reference}</Text> : null}
+                  <Text style={[text.caption, tabular, { color: colors.muted }]}>Gửi lúc {formatVietnamDateTime(r.submittedAt)}</Text>
+                </View>
+              </View>
+              {r.note ? <Text style={[text.footnote, { color: colors.ink }]}>Hộ ghi: {r.note}</Text> : null}
+              {r.reviewNote ? <Text style={[text.footnote, { color: colors.ink }]}>Phường ghi: {r.reviewNote}</Text> : null}
+              {row.reviewedByName ? <Text style={[text.caption, { color: colors.muted }]}>Xử lý bởi {row.reviewedByName}</Text> : null}
+              {r.status === 'SUBMITTED' && mine ? (
+                <View style={{ gap: 10, padding: 12, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.sunken }}>
+                  <Text style={{ fontFamily: fonts.bold, fontSize: 14.5, color: colors.ink }}>
+                    {mine.kind === 'ACCEPT' ? 'Ghi nhận khoản phạt đã nộp Kho bạc' : 'Biên lai chưa được chấp nhận'}
+                  </Text>
+                  <TextField label={mine.kind === 'ACCEPT' ? 'Ghi chú' : 'Lý do'} optional={mine.kind === 'ACCEPT'} value={note} onChangeText={setNote} multiline maxLength={500} />
+                  <Text style={[text.footnote, { color: colors.muted }]}>
+                    {mine.kind === 'ACCEPT' ? 'Chỉ ghi nhận sau khi đã đối chiếu với Kho bạc. Hộ được báo và nhận hoá đơn.' : 'Hộ được báo lý do và có thể gửi lại biên lai khác.'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button label="Huỷ" variant="secondary" onPress={close} style={{ flex: 1 }} />
+                    <Button
+                      label={mine.kind === 'ACCEPT' ? 'Ghi nhận đã nộp' : 'Gửi lại cho hộ'}
+                      variant={mine.kind === 'ACCEPT' ? 'sign' : 'danger'}
+                      loading={decide.isPending}
+                      disabled={mine.kind === 'REJECT' && !note.trim()}
+                      onPress={() => decide.mutate(mine)}
+                      style={{ flex: 1.4 }}
+                    />
+                  </View>
+                </View>
+              ) : r.status === 'SUBMITTED' ? (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    label="Đã đối chiếu, ghi nhận"
+                    variant="sign"
+                    onPress={() => {
+                      close();
+                      setOpen({ kind: 'ACCEPT', receiptId: r.receiptId });
+                    }}
+                    style={{ flex: 1.4 }}
+                  />
+                  <Button
+                    label="Chưa chấp nhận"
+                    variant="secondary"
+                    onPress={() => {
+                      close();
+                      setOpen({ kind: 'REJECT', receiptId: r.receiptId });
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              ) : null}
+            </View>
+          );
+        })
+      )}
+    </Screen>
+  );
+}
+
+/** The finance list's way to the receipts waiting for a Treasury check, with how many wait. */
+function ReceiptsShortcut() {
+  const receipts = useQuery({ queryKey: PENALTY_RECEIPTS_KEY, queryFn: () => wardFinanceApi.penaltyReceipts() });
+  const waiting = (receipts.data ?? []).filter((r) => r.receipt.status === 'SUBMITTED').length;
+  return (
+    <Pressable onPress={() => router.push('/ward/more/finance/receipts' as Href)} accessibilityRole="button" accessibilityLabel={`Biên lai nộp phạt${waiting ? `, ${waiting} chờ kiểm tra` : ''}`}>
+      {({ pressed }) => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: pressed ? colors.kerbPaint : colors.card, boxShadow: shadow.card }}>
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.mangoTint, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon sf="doc.text.magnifyingglass" md="receipt_long" size={19} color={colors.onMango} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>Biên lai nộp phạt</Text>
+            <Text style={[text.footnote, { color: colors.muted }]}>{waiting ? `${waiting} biên lai chờ đối chiếu Kho bạc` : 'Không có biên lai nào đang chờ'}</Text>
+          </View>
+          {waiting ? <StatusPill label={String(waiting)} tone="pending" /> : null}
+          <Icon sf="chevron.right" md="chevron_right" size={13} color={colors.muted} />
+        </View>
+      )}
+    </Pressable>
   );
 }

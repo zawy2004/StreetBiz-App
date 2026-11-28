@@ -6,7 +6,75 @@ import { apiGet, apiGetBlob, apiPost } from './client';
  * from `Application/Common/Security/FinanceConstants.cs`.
  */
 
-export type PaymentProvider = 'MOMO' | 'ZALOPAY';
+export type PaymentProvider = 'MOMO' | 'ZALOPAY' | 'PAYOS';
+
+/** Who a payment goes to: the payee's own payOS account (never StreetBiz's). Numbers are masked. */
+export type PayeeDto = {
+  name: string;
+  bankName: string | null;
+  accountNumberMasked: string | null;
+  accountName: string | null;
+};
+
+/**
+ * The payment methods offered for one thing to pay. `PAYOS` is present only when the payee
+ * (the ward for a rental fee, the household for an order) has connected its own receiving
+ * account; `payee` then names who is being paid.
+ */
+export type PaymentOptionsDto = {
+  /** LIVE = real gateways/transfers; SANDBOX = in-app simulated payment; UNAVAILABLE = nothing to pay with. */
+  mode: 'LIVE' | 'SANDBOX' | 'UNAVAILABLE';
+  providers: PaymentProvider[];
+  message: string;
+  payee: PayeeDto | null;
+};
+
+/** The VietQR of a payOS bank transfer into the payee's own account. */
+export type BankTransferDto = {
+  bankName: string;
+  accountNumber: string;
+  accountName: string | null;
+  amount: number;
+  transferContent: string;
+  qrContent?: string | null;
+  checkoutUrl?: string | null;
+};
+
+export type PenaltyReceiptStatus = 'SUBMITTED' | 'ACCEPTED' | 'REJECTED';
+export type PenaltyReceiptDto = {
+  receiptId: number;
+  penaltyId: number;
+  status: PenaltyReceiptStatus;
+  receiptUrl: string;
+  reference: string | null;
+  paidOn: string;
+  note: string | null;
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+};
+/** A fine is paid to the State Treasury, not through StreetBiz: how to pay it and the receipt so far. */
+export type PenaltyTreasuryDto = {
+  penaltyId: number;
+  amount: number;
+  decisionNumber: string | null;
+  violationLabel: string;
+  slotCode: string | null;
+  wardName: string | null;
+  penaltyStatus: string;
+  issuedAt: string;
+  /** False once paid, waived or cancelled, or while a receipt waits for the ward. */
+  canSubmit: boolean;
+  instructions: string[];
+  latestReceipt: PenaltyReceiptDto | null;
+};
+export type SubmitPenaltyReceiptBody = {
+  receiptUrl: string;
+  reference: string | null;
+  /** "YYYY-MM-DD". */
+  paidOn: string;
+  note: string | null;
+};
 
 /** FeeScheduleItems.item_status (DB CHECK). */
 export const FEE_ITEM_STATUS = {
@@ -215,6 +283,8 @@ export type FinanceCheckoutDto = {
   provider: string;
   amount: number;
   paymentUrl: string;
+  /** Set for PAYOS: show this QR instead of redirecting to `paymentUrl`. */
+  bankTransfer?: BankTransferDto | null;
 };
 
 function queryString(params: Record<string, string | undefined>): string {
@@ -243,13 +313,24 @@ export const financeApi = {
   penalties: (status?: string) =>
     apiGet<PenaltyListDto[]>(`/vendor/finance/penalties${queryString({ status })}`),
 
-  /** FEE-04. */
-  payPenaltyCheckout: (penaltyId: number, provider: PaymentProvider, idempotencyKey: string) =>
-    apiPost<FinanceCheckoutDto>(
-      `/vendor/finance/penalties/${penaltyId}/checkout`,
-      { provider },
-      { headers: { 'Idempotency-Key': idempotencyKey } },
-    ),
+  /** The methods this fee can be paid with; PAYOS names the ward that would be paid. */
+  feePaymentOptions: (feeItemId: number) =>
+    apiGet<PaymentOptionsDto>(`/vendor/finance/fees/${feeItemId}/payment-options`),
+
+  /**
+   * FEE-04. Fines are paid to the State Treasury, not through StreetBiz: how to pay and the
+   * receipt so far. Replaces the online penalty checkout (the server no longer has it).
+   */
+  penaltyTreasury: (penaltyId: number) =>
+    apiGet<PenaltyTreasuryDto>(`/vendor/finance/penalties/${penaltyId}/treasury`),
+
+  /** The receipt (a file from `uploadEvidenceFile`) for the ward to check; 409 while one is waiting. */
+  submitPenaltyReceipt: (penaltyId: number, body: SubmitPenaltyReceiptBody) =>
+    apiPost<PenaltyReceiptDto>(`/vendor/finance/penalties/${penaltyId}/receipts`, body),
+
+  /** The VietQR of a payment still waiting for its payOS bank transfer (404 once settled). */
+  bankTransfer: (transactionId: number) =>
+    apiGet<BankTransferDto>(`/vendor/finance/payments/${transactionId}/bank-transfer`),
 
   /**
    * Development-only stand-in for a real signed callback (mirrors Commerce's

@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { financeApi, type PaymentProvider } from '@/core/api';
+import { financeApi, type PaymentProvider, type SubmitPenaltyReceiptBody } from '@/core/api';
 
 /** Same keys as the web, so the vendor screens share cache and invalidation. */
 export const FINANCE_KEYS = {
@@ -12,6 +12,8 @@ export const FINANCE_KEYS = {
   penaltySchedules: ['finance', 'penalty-schedules'] as const,
   invoices: ['finance', 'invoices'] as const,
   invoice: (invoiceId: number) => ['finance', 'invoices', invoiceId] as const,
+  treasury: (penaltyId: number) => ['finance', 'penalty-treasury', penaltyId] as const,
+  feeOptions: (feeItemId: number) => ['payment-options', 'fee', feeItemId] as const,
 };
 
 function shape<T>(query: {
@@ -105,17 +107,29 @@ export function usePayFeeCheckout() {
   });
 }
 
-/** FEE-04 checkout for a penalty (same gateway flow). */
-export function usePayPenaltyCheckout() {
+/** FEE-04: how to pay a fine into the State Treasury, and the receipt sent so far. */
+export function usePenaltyTreasury(penaltyId: number) {
+  return useQuery({
+    queryKey: FINANCE_KEYS.treasury(penaltyId),
+    queryFn: () => financeApi.penaltyTreasury(penaltyId),
+    enabled: Number.isFinite(penaltyId),
+  });
+}
+
+/** The household's Treasury receipt for the ward to check; every finance view re-reads afterwards. */
+export function useSubmitPenaltyReceipt(penaltyId: number) {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      penaltyId,
-      provider,
-      idempotencyKey,
-    }: {
-      penaltyId: number;
-      provider: PaymentProvider;
-      idempotencyKey: string;
-    }) => financeApi.payPenaltyCheckout(penaltyId, provider, idempotencyKey),
+    mutationFn: (body: SubmitPenaltyReceiptBody) => financeApi.submitPenaltyReceipt(penaltyId, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['finance'] }),
+  });
+}
+
+/** FEE-01: which methods this instalment can be paid with (payOS only once the ward connected it). */
+export function useFeePaymentOptions(feeItemId: number) {
+  return useQuery({
+    queryKey: FINANCE_KEYS.feeOptions(feeItemId),
+    queryFn: () => financeApi.feePaymentOptions(feeItemId),
+    enabled: Number.isFinite(feeItemId),
   });
 }

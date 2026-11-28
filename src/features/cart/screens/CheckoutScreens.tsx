@@ -12,7 +12,7 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
-import { commerceApi, errorMessage } from '@/core/api';
+import { commerceApi, errorMessage, type PaymentProvider } from '@/core/api';
 import { env, isDev } from '@/core/config/env';
 import { uuid } from '@/core/utils/uuid';
 import { directionsUrl } from '@/features/buyer-discovery/discovery-format';
@@ -31,7 +31,7 @@ import { BigNumber, Pass, Signboard } from '@/ui';
 import { formatVnd } from '@/utils/format';
 import { CARTS_KEY, useCarts } from '../cart-api';
 
-type Provider = 'MOMO' | 'ZALOPAY';
+type Provider = PaymentProvider;
 /** Only Development has the sandbox confirm/fail endpoints; elsewhere a real gateway is used. */
 const sandboxPayments = isDev && env.enablePaymentSandbox;
 /** The range notice's corner (its own `radius` below is the pickup radius in metres). */
