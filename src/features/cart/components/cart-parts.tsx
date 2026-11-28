@@ -16,7 +16,7 @@ import { menuItemPhotos } from '@/features/buyer-discovery/food-photos';
 import type { Order } from '@/features/orders/types/order.types';
 import { colors, fonts, radius, shadow, sign, space, tabular, text } from '@/theme';
 import { formatVnd } from '@/utils/format';
-import { cartCount, useClearCart, useSetCartQuantity } from '../cart-api';
+import { cartCount, cartsCount, useClearCart, useSetCartQuantity } from '../cart-api';
 
 const go = (href: string) => router.push(href as Href);
 
@@ -121,21 +121,23 @@ function Punch({ edge, color }: { edge: 'top' | 'bottom'; color: string }) {
  * carrying the total in sign figures. One tap opens the cart. A native safe-area view keeps it
  * clear of the tab bar and home indicator on both platforms.
  */
-export function CartBar({
-  cart,
+function CartTicket({
+  count,
+  place,
+  total,
   onPress,
 }: {
-  cart: CommerceCart | null | undefined;
+  count: number;
+  place: string;
+  total: number;
   onPress: () => void;
 }) {
-  if (!cart || cart.items.length === 0) return null;
-  const count = cartCount(cart);
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
       <SafeAreaView edges={['bottom']} mode="padding" pointerEvents="box-none">
         <PressableScale
           onPress={onPress}
-          accessibilityLabel={`Xem giỏ: ${count} món của ${cart.storefrontName}, ${formatVnd(cart.subtotal)}`}
+          accessibilityLabel={`Xem giỏ: ${count} món của ${place}, ${formatVnd(total)}`}
           style={{
             marginHorizontal: space.md,
             marginBottom: 12,
@@ -190,7 +192,7 @@ export function CartBar({
               <View style={{ flex: 1 }}>
                 <Text style={{ fontFamily: fonts.heavy, fontSize: 16, lineHeight: 21, color: colors.white }}>Xem giỏ</Text>
                 <Text numberOfLines={1} style={{ fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, color: 'rgba(255,255,255,0.92)' }}>
-                  {cart.storefrontName}
+                  {place}
                 </Text>
               </View>
             </View>
@@ -201,7 +203,7 @@ export function CartBar({
               <Punch edge="bottom" color={colors.canvas} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 16, paddingRight: 14 }}>
                 <Text maxFontSizeMultiplier={1.3} style={[sign.price, { fontSize: 21, lineHeight: 26, color: colors.white }, tabular]}>
-                  {formatVnd(cart.subtotal)}
+                  {formatVnd(total)}
                 </Text>
                 <Icon sf="chevron.right" md="chevron_right" size={14} color={colors.white} weight="bold" />
               </View>
@@ -210,6 +212,32 @@ export function CartBar({
         </PressableScale>
       </SafeAreaView>
     </View>
+  );
+}
+
+/** The bar for one stall's cart (the stall page): the stall's name and its total. */
+export function CartBar({
+  cart,
+  onPress,
+}: {
+  cart: CommerceCart | null | undefined;
+  onPress: () => void;
+}) {
+  if (!cart || cart.items.length === 0) return null;
+  return <CartTicket count={cartCount(cart)} place={cart.storefrontName} total={cart.subtotal} onPress={onPress} />;
+}
+
+/** The bar for several stalls' carts (Khám phá): how many stalls, every dish and the sum. */
+export function CartsBar({ carts, onPress }: { carts: CommerceCart[]; onPress: () => void }) {
+  const live = carts.filter((c) => c.items.length > 0);
+  if (live.length === 0) return null;
+  return (
+    <CartTicket
+      count={cartsCount(live)}
+      place={`${live.length} quán`}
+      total={live.reduce((n, c) => n + c.subtotal, 0)}
+      onPress={onPress}
+    />
   );
 }
 
@@ -226,6 +254,7 @@ export function CartSheet({
   const setQty = useSetCartQuantity();
   const clear = useClearCart();
   const items = cart?.items ?? [];
+  const storefrontId = cart?.storefrontId ?? 0;
   const pending = cart?.pendingOrderId != null;
   const subtotal = cart?.subtotal ?? 0;
 
@@ -265,7 +294,7 @@ export function CartSheet({
               icon={{ sf: 'bag.fill', md: 'shopping_bag' }}
               onPress={() => {
                 onClose();
-                go(pending ? `/customer/orders/${cart?.pendingOrderId}/payment` : '/checkout');
+                go(pending ? `/customer/orders/${cart?.pendingOrderId}/payment` : `/checkout?storefrontId=${storefrontId}`);
               }}
             />
             {!pending ? (
@@ -277,7 +306,7 @@ export function CartSheet({
                       text: 'Xoá giỏ',
                       style: 'destructive',
                       onPress: () => {
-                        clear.mutate();
+                        clear.mutate(storefrontId);
                         onClose();
                       },
                     },
@@ -338,7 +367,7 @@ export function CartSheet({
                   quantity={l.quantity}
                   name={l.itemName}
                   busy={setQty.isPending}
-                  onChange={(n) => setQty.mutate({ menuItemId: l.menuItemId, quantity: n })}
+                  onChange={(n) => setQty.mutate({ storefrontId, menuItemId: l.menuItemId, quantity: n })}
                   compact
                 />
               )}
@@ -363,6 +392,77 @@ export function CartSheet({
           <Text style={[text.headline, { color: colors.ink, marginTop: 8 }]}>Giỏ đang trống</Text>
           <Text style={[text.footnote, { color: colors.muted, textAlign: 'center' }]}>
             Bấm dấu + ở món bạn thích để thêm vào giỏ.
+          </Text>
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+/** Every draft cart, one per stall: a tap opens that stall, where its cart is waiting. */
+export function CartListSheet({
+  carts,
+  visible,
+  onClose,
+}: {
+  carts: CommerceCart[];
+  visible: boolean;
+  onClose: () => void;
+}) {
+  const live = carts.filter((c) => c.items.length > 0);
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title="Giỏ hàng"
+      subtitle={live.length ? `${live.length} quán, mỗi quán một giỏ` : undefined}
+    >
+      {live.length ? (
+        live.map((c, i) => (
+          <Pressable
+            key={c.cartId}
+            onPress={() => {
+              onClose();
+              go(`/customer/explore/stores/${c.storefrontId}`);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Giỏ của ${c.storefrontName}: ${cartCount(c)} món, ${formatVnd(c.subtotal)}`}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 64,
+              paddingHorizontal: 12,
+              paddingVertical: 14,
+              backgroundColor: pressed ? colors.pressed : colors.card,
+              borderTopWidth: i ? 1 : 0,
+              borderTopColor: colors.separator,
+            })}
+          >
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTint, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon sf="bag.fill" md="shopping_bag" size={20} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={1} style={[text.headline, { color: colors.ink }]}>
+                {c.storefrontName}
+              </Text>
+              <Text style={[text.footnote, { color: c.pendingOrderId != null ? colors.onMango : colors.muted }, tabular]}>
+                {c.pendingOrderId != null ? 'Đang chờ thanh toán · ' : ''}
+                {cartCount(c)} món
+              </Text>
+            </View>
+            <Text maxFontSizeMultiplier={1.4} style={[sign.price, { fontSize: 17, color: colors.primary }, tabular]}>
+              {formatVnd(c.subtotal)}
+            </Text>
+            <Icon sf="chevron.right" md="chevron_right" size={14} color={colors.muted} />
+          </Pressable>
+        ))
+      ) : (
+        <View style={{ backgroundColor: colors.card, paddingVertical: 24, paddingHorizontal: 20, alignItems: 'center', gap: 6 }}>
+          <EmptyArt icon={{ sf: 'bag', md: 'shopping_bag' }} />
+          <Text style={[text.headline, { color: colors.ink, marginTop: 8 }]}>Giỏ đang trống</Text>
+          <Text style={[text.footnote, { color: colors.muted, textAlign: 'center' }]}>
+            Vào một quán và chạm dấu + ở món bạn thích. Mỗi quán có một giỏ riêng.
           </Text>
         </View>
       )}

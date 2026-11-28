@@ -17,8 +17,8 @@ import type { StorefrontSummary } from '@/core/api/types';
 import { colors, easeOut, fonts, tabular } from '@/theme';
 import { daypart, MEAL_WORD, Signboard, useLightStatusBar } from '@/ui';
 import { AssistantButton } from '@/features/assistant/components/AssistantButton';
-import { cartCount, useCart } from '@/features/cart/cart-api';
-import { ActiveOrderCard, CartBar, CartSheet } from '@/features/cart/components/cart-parts';
+import { cartsCount, useCarts } from '@/features/cart/cart-api';
+import { ActiveOrderCard, CartBar, CartListSheet, CartSheet, CartsBar } from '@/features/cart/components/cart-parts';
 import { useCustomerOrders } from '@/features/orders/hooks/useOrders';
 import { useAuthStore } from '@/store/auth-store';
 import { storefrontQuery } from '../discovery-filters';
@@ -86,7 +86,8 @@ export function ExploreScreen() {
   const { wardId, categoryId, openNow } = filters;
 
   const isCustomer = useAuthStore((s) => s.user?.role_code === 'CUSTOMER');
-  const cart = useCart().data;
+  // One draft cart per stall; the bar and the sheet follow how many there are.
+  const carts = useCarts().data ?? [];
   // The newest order still in progress, for the card at the top (buyers only).
   const activeOrders = useCustomerOrders(
     { status: ['PENDING_PAYMENT', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'], page: 1, pageSize: 1 },
@@ -110,7 +111,7 @@ export function ExploreScreen() {
     () => (categories.data ?? []).slice(0, 6).map((c) => c.categoryName),
     [categories.data],
   );
-  const [sheet, setSheet] = useState<'area' | 'sort' | 'cart' | null>(null);
+  const [sheet, setSheet] = useState<'area' | 'sort' | 'cart' | 'carts' | null>(null);
   const [searching, setSearching] = useState(false);
 
   // The compact bar slides in once the signboard has scrolled away (UI thread, no re-render)
@@ -137,7 +138,8 @@ export function ExploreScreen() {
   };
 
   const showSuggestions = searching && !text;
-  const count = cartCount(cart);
+  const count = cartsCount(carts);
+  const openCart = () => setSheet(carts.length === 1 ? 'cart' : 'carts');
 
   const header = (
     <View style={{ gap: 26, paddingBottom: 4 }}>
@@ -147,7 +149,7 @@ export function ExploreScreen() {
             <LocationButton wardName={wardName} onPress={() => setSheet('area')} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <AssistantButton tone="onSign" />
-              <CartButton count={count} onPress={() => setSheet('cart')} />
+              <CartButton count={count} onPress={openCart} />
             </View>
           </View>
         }
@@ -282,7 +284,7 @@ export function ExploreScreen() {
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingBottom: cart?.items.length ? 112 : 32 }}
+        contentContainerStyle={{ paddingBottom: carts.length ? 112 : 32 }}
         ListHeaderComponent={header}
         renderItem={({ item }: { item: Row }) =>
           item.kind === 'closed' ? (
@@ -331,15 +333,20 @@ export function ExploreScreen() {
           wardName={wardName}
           count={count}
           onArea={() => setSheet('area')}
-          onCart={() => setSheet('cart')}
+          onCart={openCart}
         />
       </Animated.View>
 
-      <CartBar cart={cart} onPress={() => setSheet('cart')} />
+      {carts.length === 1 ? (
+        <CartBar cart={carts[0]} onPress={openCart} />
+      ) : (
+        <CartsBar carts={carts} onPress={openCart} />
+      )}
 
       <AreaSheet visible={sheet === 'area'} onClose={() => setSheet(null)} />
       <SortSheet visible={sheet === 'sort'} onClose={() => setSheet(null)} />
-      <CartSheet cart={cart} visible={sheet === 'cart'} onClose={() => setSheet(null)} />
+      <CartSheet cart={carts[0]} visible={sheet === 'cart'} onClose={() => setSheet(null)} />
+      <CartListSheet carts={carts} visible={sheet === 'carts'} onClose={() => setSheet(null)} />
     </View>
   );
 }
