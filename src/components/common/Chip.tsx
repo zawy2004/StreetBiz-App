@@ -13,7 +13,7 @@ type Props = {
   /** Shown after the label for a chip that opens a choice (sort). */
   trailingChevron?: boolean;
   leading?: ReactNode;
-  accessibilityRole?: 'button' | 'switch' | 'radio';
+  accessibilityRole?: 'button' | 'switch' | 'radio' | 'checkbox';
 };
 
 /**
@@ -39,7 +39,9 @@ export function Chip({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={label}
       accessibilityState={
-        accessibilityRole === 'switch' ? { checked: !!selected } : { selected: !!selected }
+        accessibilityRole === 'switch' || accessibilityRole === 'checkbox'
+          ? { checked: !!selected }
+          : { selected: !!selected }
       }
       style={({ pressed }) => ({
         flexDirection: 'row',

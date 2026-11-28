@@ -4,7 +4,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -32,7 +31,7 @@ import { LeafletMap } from '@/components/map/LeafletMap';
 import { StockTag } from '@/components/status/MockBadge';
 import { commerceApi, errorMessage, type CommerceCart, type MarketplaceMenuItem, type StorefrontDetail } from '@/core/api';
 import { useStartChat } from '@/features/chat/hooks/useChat';
-import { CART_KEY, askToSignIn, cartCount, useAddToCart, useCart, useSetCartQuantity } from '@/features/cart/cart-api';
+import { CARTS_KEY, askToSignIn, cartCount, putCart, useAddToCart, useSetCartQuantity, useStoreCart } from '@/features/cart/cart-api';
 import { CartBar, CartSheet, QtyStepper } from '@/features/cart/components/cart-parts';
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
@@ -46,9 +45,9 @@ import { todayStatus } from '../storefront-hours';
 
 const go = (href: string) => router.push(href as Href);
 
-/** The cart bar and sheet, shared by the stall and dish pages. */
-function useCartChrome() {
-  const { data: cart } = useCart();
+/** The stall's own cart bar and sheet: every stall keeps its cart, so coming back finds it waiting. */
+function useCartChrome(storefrontId: number | undefined) {
+  const cart = useStoreCart(storefrontId);
   const [open, setOpen] = useState(false);
   return {
     cart,
@@ -159,7 +158,7 @@ export function StorefrontDetailScreen() {
   const { storefrontId } = useLocalSearchParams<{ storefrontId: string }>();
   const id = Number(storefrontId);
   const detail = useStorefrontDetail(id);
-  const chrome = useCartChrome();
+  const chrome = useCartChrome(id);
   const { width } = useWindowDimensions();
 
   if (detail.isPending) {
@@ -181,7 +180,7 @@ export function StorefrontDetailScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <StallPage detail={detail.data} cart={chrome.cart} />
-      {chrome.cart?.storefrontId === id ? chrome.bar : null}
+      {chrome.bar}
       {chrome.sheet}
     </View>
   );
@@ -201,9 +200,9 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
   const today = vietnamWeekday();
   const [category, setCategory] = useState<number | null>(null);
   const shown = category == null ? menu : menu.filter((c) => c.categoryId === category);
-  const qtyOf = (menuItemId: number) => (cart?.storefrontId === s.storefrontId ? (cart.items.find((i) => i.menuItemId === menuItemId)?.quantity ?? 0) : 0);
+  const qtyOf = (menuItemId: number) => cart?.items.find((i) => i.menuItemId === menuItemId)?.quantity ?? 0;
   const markers = useMemo(() => [{ id: 's', latitude: s.latitude, longitude: s.longitude, label: `Ô ${s.slotCode}`, fill: colors.cta, ink: colors.white }], [s.latitude, s.longitude, s.slotCode]);
-  const hasCart = cart?.storefrontId === s.storefrontId && cartCount(cart) > 0;
+  const hasCart = cartCount(cart) > 0;
   const role = useAuthStore((st) => st.user?.role_code);
   const startChat = useStartChat();
   // Only a buyer may open a thread; a visitor is asked to sign in first.
@@ -298,7 +297,7 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
                     quantity={qtyOf(item.menuItemId)}
                     onOpen={() => go(`/customer/explore/items/${item.menuItemId}`)}
                     onAdd={() => add(item)}
-                    onQuantity={(n) => setQty.mutate({ menuItemId: item.menuItemId, quantity: n })}
+                    onQuantity={(n) => setQty.mutate({ storefrontId: s.storefrontId, menuItemId: item.menuItemId, quantity: n })}
                   />
                   {i < c.items.length - 1 ? <View style={{ height: 1, marginLeft: 20 + 104 + 14, backgroundColor: colors.separator }} /> : null}
                 </View>
@@ -432,7 +431,6 @@ export function ItemDetailScreen() {
   const item = useMenuItem(Number(itemId));
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
-  const chrome = useCartChrome();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const heroHeight = Math.round(width * 0.9);
@@ -442,7 +440,7 @@ export function ItemDetailScreen() {
   const add = useMutation({
     mutationFn: () => commerceApi.addCartItem(item.data!.menuItemId, quantity, note.trim() || undefined),
     onSuccess: (cart) => {
-      queryClient.setQueryData(CART_KEY, cart);
+      queryClient.setQueryData<CommerceCart[]>(CARTS_KEY, (old) => putCart(old ?? [], cart.storefrontId, cart));
       showToast('Đã thêm vào giỏ');
       router.back();
     },
@@ -467,18 +465,10 @@ export function ItemDetailScreen() {
   }
   const d = item.data;
   const soldOut = d.availabilityStatus !== 'AVAILABLE';
-  const held = chrome.cart;
-  const otherStall = held && held.items.length > 0 && held.storefrontId !== d.storefrontId;
+  // Every stall has its own cart: a dish from another stall starts a new draft, it replaces nothing.
   const submit = () => {
     if (!user) return askToSignIn();
     if (user.role_code !== 'CUSTOMER') return showToast('Chỉ tài khoản người mua đặt được món.', 'error');
-    if (otherStall) {
-      Alert.alert('Thay giỏ hàng hiện tại?', `Giỏ tại ${held.storefrontName} sẽ được thay bằng món từ ${d.storefrontName}. Mỗi đơn chỉ lấy ở một quán.`, [
-        { text: 'Giữ giỏ cũ', style: 'cancel' },
-        { text: 'Thay giỏ', style: 'destructive', onPress: () => add.mutate() },
-      ]);
-      return;
-    }
     add.mutate();
   };
 
@@ -536,7 +526,6 @@ export function ItemDetailScreen() {
               <TextField label="Ghi chú cho quán" optional value={note} onChangeText={setNote} placeholder="VD: ít cay, không hành" maxLength={200} />
             </>
           ) : null}
-          {otherStall ? <Banner tone="warning">Giỏ đang có {cartCount(held)} món của {held.storefrontName}. Thêm món này sẽ thay giỏ.</Banner> : null}
         </View>
       </ScrollView>
 
@@ -562,7 +551,6 @@ export function ItemDetailScreen() {
           </View>
         </SafeAreaView>
       </View>
-      {chrome.sheet}
     </View>
   );
 }

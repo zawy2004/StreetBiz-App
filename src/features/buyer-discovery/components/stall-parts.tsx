@@ -4,11 +4,10 @@ import { memo, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Icon } from '@/components/common/Icon';
-import { PressableScale } from '@/components/common/PressableScale';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { StockTag } from '@/components/status/MockBadge';
 import type { MarketplaceCategory, StorefrontSummary } from '@/core/api/types';
-import { Plate, PriceSticker } from '@/ui';
+import { Plate } from '@/ui';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { formatDistance, formatVnd, todayHoursText } from '@/utils/format';
 import { categoryPhoto, storefrontPhotos } from '../food-photos';
@@ -225,116 +224,25 @@ export function CategoryRail({
 }
 
 /**
- * An open stall nearby, as it stands on the street (v5): a wide photo carrying the slot's
- * number plate and the distance, a mango sticker with the cheapest dish, then the name, the
- * score and closing time, and the ward's licence.
+ * A list row: highlights under the finger (no scale). The slot plate sits on the photo's edge
+ * only with `showSlot` (the map, where the buyer looks for the stall by its slot); the stall
+ * list leaves it out, the code shows once the stall is opened.
  */
-export const NearbyCard = memo(function NearbyCard({
-  stall,
-  width,
-  onPress,
-}: {
-  stall: StorefrontSummary;
-  width: number;
-  onPress: () => void;
-}) {
-  const photoHeight = Math.round(width * 0.58);
-  const distance = formatDistance(stall.distanceMeters);
-  return (
-    <PressableScale
-      onPress={onPress}
-      accessibilityLabel={`${stall.storefrontName}, có phép ô ${stall.slotCode}${distance ? `, cách ${distance}` : ''}${stall.minPrice != null ? `, từ ${formatVnd(stall.minPrice)}` : ''}`}
-      style={{ width }}
-    >
-      <View
-        style={{
-          borderRadius: radius.card,
-          borderCurve: 'continuous',
-          backgroundColor: colors.card,
-          boxShadow: shadow.card,
-        }}
-      >
-        <View
-          style={{
-            borderTopLeftRadius: radius.card,
-            borderTopRightRadius: radius.card,
-            overflow: 'hidden',
-          }}
-        >
-          <StallPhoto stall={stall} width="100%" height={photoHeight} rounded={0} compactTag />
-        </View>
-        <Plate code={stall.slotCode} style={{ position: 'absolute', top: 12, left: 12 }} />
-        {distance ? (
-          <View
-            style={{
-              position: 'absolute',
-              top: 12,
-              right: 12,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-              backgroundColor: colors.white,
-              borderRadius: 999,
-              paddingHorizontal: 10,
-              height: 28,
-            }}
-          >
-            <Icon sf="location.fill" md="near_me" size={11} color={colors.cta} />
-            <Text style={[{ fontFamily: fonts.heavy, fontSize: 12.5, color: colors.ink }, tabular]}>
-              {distance}
-            </Text>
-          </View>
-        ) : null}
-        {stall.minPrice != null ? (
-          <PriceSticker
-            value={`từ ${formatVnd(stall.minPrice)}`}
-            style={{ position: 'absolute', right: 12, top: photoHeight - 46 }}
-          />
-        ) : null}
-        <View style={{ padding: 14, paddingTop: 12, gap: 6 }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontFamily: fonts.heavy,
-              fontSize: 18,
-              lineHeight: 24,
-              color: colors.ink,
-            }}
-          >
-            {stall.storefrontName}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Rating stall={stall} />
-            <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.line }} />
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.leaf }} />
-            <Text
-              numberOfLines={1}
-              style={{ flex: 1, fontFamily: fonts.bold, fontSize: 13.5, color: colors.onLeaf }}
-            >
-              {openLine(stall)}
-            </Text>
-          </View>
-          <LicensedBadge slotCode={stall.slotCode} withSlot={false} />
-        </View>
-      </View>
-    </PressableScale>
-  );
-});
-
-/** A list row: highlights under the finger (no scale); the slot plate sits on the photo's edge. */
 export const StallRow = memo(function StallRow({
   stall,
   onPress,
+  showSlot = false,
 }: {
   stall: StorefrontSummary;
   onPress: () => void;
+  showSlot?: boolean;
 }) {
   const distance = formatDistance(stall.distanceMeters);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${stall.storefrontName}, ô ${stall.slotCode}, ${stall.isOpenNow ? 'đang mở' : 'đóng cửa'}${stall.minPrice != null ? `, từ ${formatVnd(stall.minPrice)}` : ''}`}
+      accessibilityLabel={`${stall.storefrontName}${showSlot ? `, ô ${stall.slotCode}` : ''}, ${stall.isOpenNow ? 'đang mở' : 'đóng cửa'}${stall.minPrice != null ? `, từ ${formatVnd(stall.minPrice)}` : ''}`}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -346,10 +254,12 @@ export const StallRow = memo(function StallRow({
     >
       <View style={{ paddingBottom: 6 }}>
         <StallPhoto stall={stall} width={88} height={88} rounded={radius.photo} />
-        <Plate
-          code={stall.slotCode}
-          style={{ position: 'absolute', left: 6, bottom: -2, minHeight: 24, paddingHorizontal: 6 }}
-        />
+        {showSlot ? (
+          <Plate
+            code={stall.slotCode}
+            style={{ position: 'absolute', left: 6, bottom: -2, minHeight: 24, paddingHorizontal: 6 }}
+          />
+        ) : null}
       </View>
       <View style={{ flex: 1, gap: 4 }}>
         <Text
@@ -399,8 +309,8 @@ export const StallRow = memo(function StallRow({
   );
 });
 
-/** Same shapes as the loaded screen under the signboard: category discs, the dish grid, rows. */
-export function ExploreSkeleton({ cardWidth }: { cardWidth: number }) {
+/** Same shapes as the loaded screen under the signboard: category discs, then rows. */
+export function ExploreSkeleton() {
   return (
     <View style={{ gap: 22, paddingTop: 8 }} accessibilityLabel="Đang tải quán ăn">
       <View style={{ flexDirection: 'row', gap: 14, paddingHorizontal: 20, overflow: 'hidden' }}>
@@ -408,15 +318,6 @@ export function ExploreSkeleton({ cardWidth }: { cardWidth: number }) {
           <View key={i} style={{ alignItems: 'center', gap: 8 }}>
             <Skeleton width={70} height={70} radius={35} />
             <Skeleton width={52} height={12} />
-          </View>
-        ))}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 14, paddingHorizontal: 20 }}>
-        {[0, 1].map((i) => (
-          <View key={i} style={{ flex: 1, gap: 8 }}>
-            <Skeleton width="100%" height={Math.round(cardWidth * 0.55)} radius={radius.photo} />
-            <Skeleton width="70%" height={15} />
-            <Skeleton width="45%" height={12} />
           </View>
         ))}
       </View>

@@ -1,6 +1,5 @@
 import type {
   GeoPoint,
-  MenuItemQuery,
   MenuItemSort,
   StorefrontQuery,
   StorefrontSort,
@@ -58,20 +57,5 @@ export function storefrontQuery(
     position: position ?? undefined,
     radiusMeters,
     sort: wanted === 'distance' && !position ? 'name' : wanted,
-  };
-}
-
-export function menuItemQuery(
-  filters: DiscoveryFilters,
-  text: string,
-  sort: MenuItemSort = 'name',
-): MenuItemQuery {
-  return {
-    query: text.trim() || undefined,
-    wardId: filters.wardId ?? undefined,
-    categoryId: filters.categoryId ?? undefined,
-    openNow: filters.openNow || undefined,
-    maxPrice: filters.maxPrice ?? undefined,
-    sort,
   };
 }

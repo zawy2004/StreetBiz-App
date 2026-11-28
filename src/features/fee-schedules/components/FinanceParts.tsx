@@ -242,17 +242,34 @@ export function ContractFinanceCard({ contract, onPress }: { contract: VendorCon
   );
 }
 
-const WALLETS: { value: PaymentProvider; label: string; note: string; color: string }[] = [
-  { value: 'MOMO', label: 'MoMo', note: 'Thanh toán qua ví MoMo', color: '#A50064' },
-  { value: 'ZALOPAY', label: 'ZaloPay', note: 'Thanh toán qua ví ZaloPay', color: '#0068FF' },
+const WALLETS: { value: PaymentProvider; label: string; short: string; note: string; color: string }[] = [
+  { value: 'MOMO', label: 'MoMo', short: 'MoMo', note: 'Thanh toán qua ví MoMo', color: '#A50064' },
+  { value: 'ZALOPAY', label: 'ZaloPay', short: 'Zalo', note: 'Thanh toán qua ví ZaloPay', color: '#0068FF' },
+  { value: 'PAYOS', label: 'Chuyển khoản ngân hàng', short: 'QR', note: 'Quét VietQR bằng ứng dụng ngân hàng', color: '#0B5D33' },
 ];
 
-/** The two wallets as radio cards, MoMo first (the default). */
-export function WalletPicker({ value, onChange, disabled }: { value: PaymentProvider; onChange: (v: PaymentProvider) => void; disabled?: boolean }) {
+/**
+ * The payment methods as radio cards. `providers` is what the server offers for this payment (the
+ * bank transfer only once the payee connected its own account); without it, the two wallets.
+ * `payeeName` names who a bank transfer goes to.
+ */
+export function WalletPicker({
+  value,
+  onChange,
+  disabled,
+  providers = ['MOMO', 'ZALOPAY'],
+  payeeName,
+}: {
+  value: PaymentProvider | undefined;
+  onChange: (v: PaymentProvider) => void;
+  disabled?: boolean;
+  providers?: PaymentProvider[];
+  payeeName?: string | null;
+}) {
   return (
     <View style={{ gap: 10 }} accessibilityRole="radiogroup">
-      <Text accessibilityRole="header" style={{ fontFamily: fonts.heavy, fontSize: 18, lineHeight: 24, color: colors.ink }}>Ví thanh toán</Text>
-      {WALLETS.map((w) => {
+      <Text accessibilityRole="header" style={{ fontFamily: fonts.heavy, fontSize: 18, lineHeight: 24, color: colors.ink }}>Phương thức thanh toán</Text>
+      {WALLETS.filter((w) => providers.includes(w.value)).map((w) => {
         const on = w.value === value;
         return (
           <Pressable
@@ -267,11 +284,11 @@ export function WalletPicker({ value, onChange, disabled }: { value: PaymentProv
             style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, minHeight: 68, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: on ? colors.kerbPaint : colors.card, borderWidth: 2, borderColor: on ? colors.cta : colors.line, opacity: disabled ? 0.6 : 1 }}
           >
             <View style={{ width: 44, height: 44, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: w.color, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: fonts.heavy, fontSize: 12, color: colors.white }}>{w.label === 'MoMo' ? 'MoMo' : 'Zalo'}</Text>
+              <Text style={{ fontFamily: fonts.heavy, fontSize: 12, color: colors.white }}>{w.short}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: fonts.heavy, fontSize: 16, color: colors.ink }}>{w.label}</Text>
-              <Text style={[text.footnote, { color: colors.muted }]}>{w.note}</Text>
+              <Text style={[text.footnote, { color: colors.muted }]}>{w.value === 'PAYOS' && payeeName ? `Chuyển thẳng vào tài khoản của ${payeeName}` : w.note}</Text>
             </View>
             <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: on ? 7 : 2, borderColor: on ? colors.cta : colors.line, backgroundColor: colors.white }} />
           </Pressable>
