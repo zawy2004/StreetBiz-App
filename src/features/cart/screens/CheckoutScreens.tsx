@@ -12,11 +12,12 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
-import { commerceApi, errorMessage } from '@/core/api';
+import { commerceApi, errorMessage, type PaymentProvider } from '@/core/api';
 import { env, isDev } from '@/core/config/env';
 import { uuid } from '@/core/utils/uuid';
 import { directionsUrl } from '@/features/buyer-discovery/discovery-format';
 import { LOCATE_MESSAGES } from '@/features/buyer-discovery/geolocation';
+import { BankTransferPanel, useBankTransferPolling } from '@/components/payment/BankTransferPanel';
 import { WalletPicker } from '@/features/fee-schedules/components/FinanceParts';
 import { orderApi } from '@/features/orders/api/orderApi';
 import { useOnline, providerName } from '@/features/orders/components/order-display';
@@ -31,7 +32,7 @@ import { BigNumber, Pass, Signboard } from '@/ui';
 import { formatVnd } from '@/utils/format';
 import { CARTS_KEY, useCarts } from '../cart-api';
 
-type Provider = 'MOMO' | 'ZALOPAY';
+type Provider = PaymentProvider;
 /** Only Development has the sandbox confirm/fail endpoints; elsewhere a real gateway is used. */
 const sandboxPayments = isDev && env.enablePaymentSandbox;
 /** The range notice's corner (its own `radius` below is the pickup radius in metres). */
@@ -66,7 +67,18 @@ export function CheckoutScreen() {
     data: carts.data ? (storeId != null ? (carts.data.find((c) => c.storefrontId === storeId) ?? null) : carts.data.length === 1 ? carts.data[0] : null) : null,
   };
   const place = useCheckoutOrder();
-  const [provider, setProvider] = useState<Provider>('MOMO');
+  // The methods this stall takes: a bank transfer into the household's own account only once it
+  // has connected one. Until the buyer picks, the first offered is selected.
+  const storeOfCart = cart.data?.storefrontId;
+  const options = useQuery({
+    queryKey: ['payment-options', 'store', storeOfCart],
+    queryFn: () => commerceApi.storefrontPaymentOptions(storeOfCart!),
+    enabled: storeOfCart != null,
+    staleTime: 60_000,
+  });
+  const offered = options.data?.providers ?? [];
+  const [chosen, setChosen] = useState<Provider>();
+  const provider = chosen && offered.includes(chosen) ? chosen : offered[0];
   // One key per cart and wallet (a different cart is a different purchase), kept in a ref with a synchronous
   // guard so two quick taps before a re-render still share it (the web's idempotencyKey ref).
   const attempt = useRef<{ cartId: number; provider: Provider; key: string } | null>(null);
@@ -127,7 +139,7 @@ export function CheckoutScreen() {
   const reason = blockReason(data.storefrontStatus, data.items.map((i) => i.availabilityStatus));
   const count = data.items.reduce((n, i) => n + i.quantity, 0);
   const pay = () => {
-    if (submitting.current || place.isPending || reason || !range.canOrder) return;
+    if (submitting.current || place.isPending || reason || !range.canOrder || !provider) return;
     // The same key for a retried tap on the same cart, so the server never charges twice (BR-37).
     // A switched wallet is a new attempt too: the server refuses a key reused for another provider.
     if (attempt.current?.cartId !== data.cartId || attempt.current.provider !== provider) attempt.current = { cartId: data.cartId, provider, key: uuid() };
@@ -142,7 +154,8 @@ export function CheckoutScreen() {
           await Promise.all([queryClient.invalidateQueries({ queryKey: CARTS_KEY }), queryClient.invalidateQueries({ queryKey: ['orders', 'customer', 'list'] })]);
           router.replace(`/customer/orders/${checkout.orderId}/payment` as Href);
           // A configured MoMo merchant returns a real https page: open it; the payment screen checks on return.
-          if (!isSandboxPaymentUrl(checkout.paymentUrl)) {
+          // A bank transfer has no page to open: the payment screen shows its VietQR.
+          if (!checkout.bankTransfer && !isSandboxPaymentUrl(checkout.paymentUrl)) {
             showToast('Đang mở ví để thanh toán', 'info');
             redirectToPayment(checkout.paymentUrl);
           }
@@ -161,7 +174,7 @@ export function CheckoutScreen() {
               <Text style={[text.caption, { color: colors.muted }, tabular]}>Tổng {count} món</Text>
               <Text maxFontSizeMultiplier={1.3} style={[sign.price, { fontSize: 26, lineHeight: 32, color: colors.ink }, tabular]}>{formatVnd(data.subtotal)}</Text>
             </View>
-            <Button label={place.isPending ? 'Đang khởi tạo…' : 'Thanh toán'} size={56} icon={{ sf: 'lock.fill', md: 'lock' }} loading={place.isPending} disabled={!!reason || !range.canOrder || !online} onPress={pay} style={{ flex: 1 }} />
+            <Button label={place.isPending ? 'Đang khởi tạo…' : 'Thanh toán'} size={56} icon={{ sf: 'lock.fill', md: 'lock' }} loading={place.isPending} disabled={!!reason || !range.canOrder || !online || !provider} onPress={pay} style={{ flex: 1 }} />
           </View>
         </View>
       }
@@ -208,7 +221,13 @@ export function CheckoutScreen() {
 
       <RangeNotice range={range} />
 
-      <WalletPicker value={provider} onChange={setProvider} disabled={place.isPending} />
+      {options.isPending ? null : options.isError ? (
+        <Banner tone="danger" action={{ label: 'Thử lại', onPress: () => void options.refetch() }}>{errorMessage(options.error)}</Banner>
+      ) : offered.length === 0 ? (
+        <Banner tone="warning" title="Quán chưa nhận thanh toán trực tuyến">{options.data?.message || 'Quán chưa mở phương thức thanh toán nào. Giỏ vẫn được giữ.'}</Banner>
+      ) : (
+        <WalletPicker value={provider} onChange={setChosen} disabled={place.isPending} providers={offered} payeeName={options.data?.payee?.name} />
+      )}
       <Text style={[text.caption, { color: colors.muted }]}>
         Giá và tên món được lưu lúc đặt. Đơn chỉ chuyển cho quán sau khi ví xác nhận thanh toán; bạn tự đến quầy lấy món.
       </Text>
@@ -278,7 +297,7 @@ export function OrderPaymentScreen() {
       if (kind === 'sync') {
         if (next.orderStatus === 'PLACED') {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          showToast('Ví đã xác nhận thanh toán');
+          showToast(next.paymentProvider === 'PAYOS' ? 'Đã nhận chuyển khoản' : 'Ví đã xác nhận thanh toán');
         }
         return;
       }
@@ -299,6 +318,18 @@ export function OrderPaymentScreen() {
       action.mutate('sync');
     }
   }, [pendingNow, action]);
+  // payOS: the order's VietQR, checked every few seconds (and on return to the app) until paid.
+  const awaitingTransfer = pendingNow && order.data?.paymentProvider === 'PAYOS';
+  const transfer = useQuery({
+    queryKey: ['orders', 'bank-transfer', Number(orderId)],
+    queryFn: () => orderApi.bankTransfer(Number(orderId)),
+    enabled: awaitingTransfer,
+    staleTime: Infinity,
+    retry: false,
+  });
+  useBankTransferPolling(awaitingTransfer, () => {
+    if (!action.isPending) action.mutate('sync');
+  });
   // Back from the wallet app: ask the server again.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
@@ -330,7 +361,9 @@ export function OrderPaymentScreen() {
   const showSandbox = sandboxPayments && !viaGateway;
   const gateway = providerName(data.paymentProvider) ?? 'ví';
   const busy = (k: string) => action.isPending && action.variables === k;
-  const look = pending
+  const look = pending && awaitingTransfer
+    ? { paint: colors.brand, line1: 'Chờ', line2: 'chuyển khoản', ink: colors.plate, sf: 'hourglass', md: 'hourglass_top', title: 'Đang chờ chuyển khoản', body: 'Quét mã VietQR bên dưới bằng ứng dụng ngân hàng. Đơn chuyển cho quán khi tiền về.' }
+    : pending
     ? { paint: colors.brand, line1: 'Chờ ví', line2: 'xác nhận', ink: colors.plate, sf: 'hourglass', md: 'hourglass_top', title: 'Đang chờ ví xác nhận', body: viaGateway ? `Nếu bạn đã thanh toán trên ${gateway}, bấm "Kiểm tra lại".` : showSandbox ? 'Môi trường thử nghiệm chưa nối cổng thanh toán thật. Chọn kết quả bên dưới.' : 'Hệ thống tự kiểm tra trạng thái với máy chủ.' }
     : placed
       ? { paint: colors.leaf, line1: 'Đặt món', line2: 'thành công', ink: colors.white, sf: 'checkmark.seal.fill', md: 'verified', title: 'Đặt món thành công', body: 'Máy chủ đã xác nhận thanh toán và chuyển đơn cho quán.' }
@@ -366,7 +399,7 @@ export function OrderPaymentScreen() {
                   <KeyValueList
                     rows={[
                       { label: 'Mã đơn', value: `#${data.orderCode}`, mono: true },
-                      { label: 'Ví', value: gateway },
+                      { label: awaitingTransfer ? 'Thanh toán' : 'Ví', value: gateway },
                       { label: 'Đặt lúc', value: formatOrderDate(data.placedAt ?? data.createdAt) },
                     ]}
                   />
@@ -387,6 +420,7 @@ export function OrderPaymentScreen() {
       </View>
 
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
+        {awaitingTransfer && transfer.data ? <BankTransferPanel transfer={transfer.data} checking={busy('sync')} onCheck={() => action.mutate('sync')} /> : null}
         {pending && showSandbox ? (
           <View style={{ padding: 16, gap: 10, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.mango }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

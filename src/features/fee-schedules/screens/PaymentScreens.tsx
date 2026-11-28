@@ -11,11 +11,13 @@ import { shareProtectedFile } from '@/components/common/ProtectedFile';
 import { Banner } from '@/components/feedback/Banner';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
-import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
 import { StatusPill } from '@/components/status/StatusPill';
-import { ApiError, errorMessage, financeApi, type FinanceCheckoutDto, type PaymentProvider } from '@/core/api';
+import { statusLabel } from '@/core/constants/status-labels';
+import { BankTransferPanel } from '@/components/payment/BankTransferPanel';
+import { ApiError, errorMessage, financeApi, type BankTransferDto, type FinanceCheckoutDto, type PaymentProvider } from '@/core/api';
+import { env, isDev } from '@/core/config/env';
 import { uuid } from '@/core/utils/uuid';
 import { isSandboxPaymentUrl, redirectToPayment } from '@/features/orders/payment-redirect';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
@@ -23,10 +25,15 @@ import { Pass, Plate } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { feeUrgency } from '../finance-view';
 import { ReturnCheck, SafePaySteps, WalletPicker } from '../components/FinanceParts';
+import { ReceiptForm, ReceiptStatus, TreasuryGuide } from '../components/TreasuryReceipt';
 import { rememberFinancePayment, useFinancePaymentReturn } from '../payment-return';
 import { formatDay, paidShare } from '../schedule-progress';
 import { useFeeItemDetail } from '../useFeeSchedules';
-import { usePayFeeCheckout, usePayPenaltyCheckout, usePenalties } from '../useFinance';
+import { useFinanceBankTransfer } from '../bank-transfer';
+import { useFeePaymentOptions, usePayFeeCheckout, usePenaltyTreasury } from '../useFinance';
+
+/** Only Development has the sandbox confirm endpoint; elsewhere the payOS webhook settles a transfer. */
+const sandboxPayments = isDev && env.enablePaymentSandbox;
 
 /**
  * The checkout both payment screens share. One idempotency key per attempt (BR-37), reused if
@@ -39,10 +46,15 @@ import { usePayFeeCheckout, usePayPenaltyCheckout, usePenalties } from '../useFi
  * transaction), and when the vendor switches wallet (the server refuses a key reused for
  * another provider).
  */
-function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPaid: () => Promise<void>, provider: PaymentProvider) {
+function useCheckoutFlow(
+  run: (key: string) => Promise<FinanceCheckoutDto>,
+  onPaid: () => Promise<void>,
+  provider: PaymentProvider | undefined,
+  onBankTransfer: (result: FinanceCheckoutDto & { bankTransfer: BankTransferDto }) => void,
+) {
   const queryClient = useQueryClient();
   const key = useRef<string | null>(null);
-  const keyProvider = useRef<PaymentProvider>(provider);
+  const keyProvider = useRef<PaymentProvider | undefined>(provider);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const refreshAll = async () => {
@@ -58,7 +70,7 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
   });
 
   const pay = async () => {
-    if (busy) return;
+    if (busy || !provider) return;
     setBusy(true);
     setError(undefined);
     if (keyProvider.current !== provider) {
@@ -68,6 +80,11 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
     key.current ??= uuid();
     try {
       const result = await run(key.current);
+      // A bank transfer has no page to go to: its VietQR shows here until the money is in.
+      if (result.bankTransfer) {
+        onBankTransfer({ ...result, bankTransfer: result.bankTransfer });
+        return;
+      }
       if (!isSandboxPaymentUrl(result.paymentUrl)) {
         rememberFinancePayment(result.transactionId);
         showToast('Đang mở ví để thanh toán', 'info');
@@ -91,7 +108,11 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
       setBusy(false);
     }
   };
-  return { pay, busy, error, momo, refreshAll };
+  /** A new method is a new checkout: the old key belongs to the transfer just left. */
+  const reset = () => {
+    key.current = null;
+  };
+  return { pay, busy, error, momo, refreshAll, reset };
 }
 
 /** V26 Thanh toán phí thuê ô (FEE-01): the instalment as a torn-off slip, the contract's progress, the wallet, pay. */
@@ -100,14 +121,44 @@ export function FeePaymentScreen() {
   const feeItemId = Number(id);
   const detail = useFeeItemDetail(feeItemId);
   const checkout = usePayFeeCheckout();
-  const [provider, setProvider] = useState<PaymentProvider>('MOMO');
+  // The methods the server offers for this fee: the ward's own payOS account is one of them only
+  // once the ward has connected it. Until the vendor picks, the first offered is selected.
+  const options = useFeePaymentOptions(feeItemId);
+  const offered = options.data?.providers ?? [];
+  const [chosen, setChosen] = useState<PaymentProvider>();
+  const provider = chosen && offered.includes(chosen) ? chosen : offered[0];
+  const queryClient = useQueryClient();
+  // payOS: the VietQR stays here until the server reports the money in, then the instalment
+  // re-reads as PAID and this screen turns into its receipt, as after MoMo.
+  const bank = useFinanceBankTransfer(`fee:${feeItemId}`, () => {
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: ['finance'] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showToast('Đã nhận chuyển khoản. Thanh toán thành công');
+      await detail.refetch();
+    })();
+  });
   const flow = useCheckoutFlow(
-    (idempotencyKey) => checkout.mutateAsync({ feeItemId, provider, idempotencyKey }),
+    (idempotencyKey) => checkout.mutateAsync({ feeItemId, provider: provider!, idempotencyKey }),
     async () => {
       await detail.refetch();
     },
     provider,
+    (result) => bank.start(result.transactionId, result.bankTransfer),
   );
+  const [simulating, setSimulating] = useState(false);
+  const simulate = async () => {
+    if (!bank.transfer) return;
+    setSimulating(true);
+    try {
+      await financeApi.sandboxConfirmPayment(bank.transfer.transactionId);
+      await bank.check();
+    } catch (err) {
+      showToast(errorMessage(err), 'error');
+    } finally {
+      setSimulating(false);
+    }
+  };
 
   if (detail.isPending) {
     return (
@@ -137,7 +188,7 @@ export function FeePaymentScreen() {
       refreshing={detail.isRefetching}
       gap={18}
       footer={
-        payable ? (
+        payable && !bank.transfer && provider ? (
           <PayBar amount={item.amount}>
             <Button label={flow.busy ? 'Đang khởi tạo…' : 'Thanh toán'} size={56} icon={{ sf: 'lock.fill', md: 'lock' }} loading={flow.busy} onPress={() => void flow.pay()} style={{ flex: 1 }} />
           </PayBar>
@@ -167,9 +218,32 @@ export function FeePaymentScreen() {
           <View style={{ width: `${Math.round(paidShare(contract) * 100)}%`, height: '100%', backgroundColor: colors.leaf }} />
         </View>
       </View>
-      {payable ? <WalletPicker value={provider} onChange={setProvider} disabled={flow.busy} /> : <Banner tone="neutral">Khoản phí này không còn cần thanh toán.</Banner>}
+      {bank.closedMessage ? <Banner tone="warning">{bank.closedMessage}</Banner> : null}
+      {!payable ? (
+        <Banner tone="neutral">Khoản phí này không còn cần thanh toán.</Banner>
+      ) : bank.transfer ? (
+        <BankTransferPanel transfer={bank.transfer.details} checking={bank.checking} onCheck={() => void bank.check()}>
+          {sandboxPayments ? <Button label="Giả lập tiền đã về (môi trường dev)" variant="secondary" loading={simulating} onPress={() => void simulate()} /> : null}
+          <Button
+            label="Chọn phương thức khác"
+            variant="secondary"
+            onPress={() => {
+              bank.cancel();
+              flow.reset();
+            }}
+          />
+        </BankTransferPanel>
+      ) : options.isPending ? (
+        <ListSkeleton rows={2} height={68} />
+      ) : options.isError ? (
+        <Banner tone="danger" action={{ label: 'Thử lại', onPress: () => void options.refetch() }}>{errorMessage(options.error)}</Banner>
+      ) : offered.length === 0 ? (
+        <Banner tone="warning" title="Chưa thanh toán trực tuyến được">{options.data?.message || 'Phường chưa mở phương thức thanh toán trực tuyến cho khoản phí này. Hãy nộp tại trụ sở phường.'}</Banner>
+      ) : (
+        <WalletPicker value={provider} onChange={setChosen} disabled={flow.busy} providers={offered} payeeName={options.data?.payee?.name} />
+      )}
       {flow.error ? <Banner tone="danger">{flow.error}</Banner> : null}
-      {payable ? <SafePaySteps /> : null}
+      {payable && !bank.transfer && provider && provider !== 'PAYOS' ? <SafePaySteps /> : null}
     </Screen>
   );
 }
@@ -246,79 +320,69 @@ function FeeReceipt({ detail }: { detail: NonNullable<ReturnType<typeof useFeeIt
   );
 }
 
-/** V27 Nộp phạt (FEE-04): the notice, who decided it, the wallet, pay. */
+/**
+ * V27 Nộp phạt (FEE-04). A fine is paid to the State Treasury, not through StreetBiz: the notice,
+ * how to pay, then the receipt for the ward to check. Only the ward marks the fine as paid, after
+ * matching the receipt with the Treasury; nothing on this screen does.
+ */
 export function PenaltyPaymentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const penaltyId = Number(id);
-  const { penalties, isLoading, isError, error, refetch } = usePenalties();
-  const checkout = usePayPenaltyCheckout();
-  const [provider, setProvider] = useState<PaymentProvider>('MOMO');
-  const flow = useCheckoutFlow(
-    (idempotencyKey) => checkout.mutateAsync({ penaltyId, provider, idempotencyKey }),
-    async () => {
-      router.back();
-    },
-    provider,
-  );
-  const penalty = penalties.find((p) => p.penaltyId === penaltyId);
+  const treasury = usePenaltyTreasury(penaltyId);
 
-  if (isLoading) {
+  if (treasury.isPending) {
     return (
       <Screen>
         <Stack.Screen options={{ title: 'Nộp phạt' }} />
         <Skeleton height={300} radius={radius.pass} />
+        <ListSkeleton rows={2} height={90} />
       </Screen>
     );
   }
-  if (isError) {
+  if (treasury.isError) {
     return (
       <Screen>
         <Stack.Screen options={{ title: 'Nộp phạt' }} />
-        <ErrorState error={error} onRetry={() => void refetch()} />
+        <ErrorState error={treasury.error} onRetry={() => void treasury.refetch()} />
       </Screen>
     );
   }
-  if (!penalty) {
-    return (
-      <Screen>
-        <Stack.Screen options={{ title: 'Nộp phạt' }} />
-        <StateView icon={{ sf: 'doc.questionmark', md: 'help' }} tone="neutral" title="Không tìm thấy biên bản" body="Biên bản có thể đã được nộp hoặc huỷ." />
-      </Screen>
-    );
-  }
-  const unpaid = penalty.penaltyStatus === 'UNPAID';
+  const fine = treasury.data;
+  const paid = fine.penaltyStatus === 'PAID';
+  const unpaid = fine.penaltyStatus === 'UNPAID';
 
   return (
     <Screen
       gap={18}
-      footer={
-        unpaid ? (
-          <PayBar amount={penalty.amount}>
-            <Button label={flow.busy ? 'Đang khởi tạo…' : 'Nộp phạt'} size={56} icon={{ sf: 'lock.fill', md: 'lock' }} loading={flow.busy} onPress={() => void flow.pay()} style={{ flex: 1 }} />
-          </PayBar>
-        ) : undefined
-      }
+      onRefresh={() => void treasury.refetch()}
+      refreshing={treasury.isRefetching}
+      footer={<Button label="Về Tài chính" variant="secondary" size={56} onPress={() => router.dismissTo('/vendor/finance' as Href)} />}
     >
       <Stack.Screen options={{ title: 'Nộp phạt' }} />
-      <ReturnCheck state={flow.momo.state} onRetry={flow.momo.retry} />
       <Slip
         caption="Biên bản xử phạt"
-        title={penalty.violationLabel}
-        amount={penalty.amount}
+        title={fine.violationLabel}
+        amount={fine.amount}
         danger
         rows={[
-          penalty.slotCode ? { label: 'Ô vỉa hè', value: <Plate code={penalty.slotCode} /> } : null,
-          { label: 'Lập ngày', value: formatVietnamDate(penalty.issuedAt) },
-          { label: 'Mã biên bản', value: `#${penalty.penaltyId}` },
+          fine.slotCode ? { label: 'Ô vỉa hè', value: <Plate code={fine.slotCode} /> } : null,
+          fine.decisionNumber ? { label: 'Quyết định', value: fine.decisionNumber, mono: true } : null,
+          fine.wardName ? { label: 'Phường', value: fine.wardName } : null,
+          { label: 'Lập ngày', value: formatVietnamDate(fine.issuedAt) },
         ]}
-        pill={unpaid ? { label: 'Chưa nộp', tone: 'danger' } : { label: 'Đã nộp', tone: 'ok' }}
+        pill={paid ? { label: 'Đã nộp', tone: 'ok' } : unpaid ? { label: 'Chưa nộp', tone: 'danger' } : { label: statusLabel(fine.penaltyStatus).label, tone: 'neutral' }}
       />
+      {fine.latestReceipt ? <ReceiptStatus receipt={fine.latestReceipt} /> : null}
+      {paid ? <Banner tone="success">Phường đã ghi nhận khoản phạt này là đã nộp. Hoá đơn nằm trong mục Hoá đơn.</Banner> : null}
+      {fine.canSubmit ? (
+        <>
+          <TreasuryGuide instructions={fine.instructions} />
+          <ReceiptForm penaltyId={penaltyId} issuedAt={fine.issuedAt} />
+        </>
+      ) : null}
       <Banner tone="neutral" title="Về biên bản này">
-        Mức phạt do cán bộ Phường quyết định theo khung quy định. Biên bản chuyển sang đã nộp khi ví xác nhận giao dịch.
+        Mức phạt do cán bộ Phường quyết định theo khung quy định. Tiền phạt nộp vào Kho bạc Nhà nước, không nộp qua StreetBiz.
       </Banner>
-      {unpaid ? <WalletPicker value={provider} onChange={setProvider} disabled={flow.busy} /> : null}
-      {flow.error ? <Banner tone="danger">{flow.error}</Banner> : null}
-      {unpaid ? <SafePaySteps /> : null}
     </Screen>
   );
 }

@@ -116,6 +116,11 @@ export function FinanceHomeScreen() {
             <Shortcut icon={{ sf: 'exclamationmark.triangle', md: 'gavel' }} label="Lịch sử vi phạm" onPress={() => go('/vendor/finance/violations')} />
             <Shortcut icon={{ sf: 'tablecells', md: 'table_view' }} label={downloading ? 'Đang tải…' : `Sao kê ${year}`} onPress={() => void statement()} />
           </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Shortcut icon={{ sf: 'percent', md: 'percent' }} label="Thuế & doanh thu" onPress={() => go('/vendor/finance/tax')} />
+            <Shortcut icon={{ sf: 'book.closed.fill', md: 'menu_book' }} label="Sổ doanh thu" onPress={() => go('/vendor/finance/tax/ledger')} />
+            <Shortcut icon={{ sf: 'building.columns.fill', md: 'account_balance' }} label="Tài khoản nhận tiền" onPress={() => go('/vendor/finance/payout-account')} />
+          </View>
           <SegmentedControl<Tab>
             value={tab}
             onChange={setTab}

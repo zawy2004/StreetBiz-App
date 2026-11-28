@@ -19,7 +19,7 @@ export function useOnline(): boolean {
   return online;
 }
 
-const providerNames: Record<string, string> = { MOMO: 'MoMo', ZALOPAY: 'ZaloPay' };
+const providerNames: Record<string, string> = { MOMO: 'MoMo', ZALOPAY: 'ZaloPay', PAYOS: 'Chuyển khoản' };
 
 /** "MoMo" / "ZaloPay" for the gateway codes the backend sends; anything else as sent. */
 export function providerName(code: string | null | undefined): string | null {

@@ -1,5 +1,6 @@
 import { ApiError } from '@/core/api/problem';
 import { requestViaHttp } from '@/core/api/client';
+import type { CreateTaxPolicyRequest, TaxPolicyVersionDto } from '@/core/api/tax-api';
 
 export type PlatformAdminProfile = { userId: number; name: string };
 
@@ -80,6 +81,11 @@ async function platformRequest<T>(
 
 export const platformApi = {
   me: (token?: string) => platformRequest<PlatformAdminProfile>('/platform/me', {}, token),
+  /** ADM: every published tax policy version, newest first; `inForce` marks the one each year uses. */
+  taxPolicies: () => platformRequest<TaxPolicyVersionDto[]>('/platform/tax-policies'),
+  /** Publishes a new version (versions are never edited; the highest number of a year applies). */
+  createTaxPolicy: (request: CreateTaxPolicyRequest) =>
+    platformRequest<TaxPolicyVersionDto>('/platform/tax-policies', { method: 'POST', body: JSON.stringify(request) }),
   categories: () => platformRequest<FoodCategory[]>('/platform/food-categories'),
   createCategory: (name: string) =>
     platformRequest<FoodCategory>('/platform/food-categories', {
