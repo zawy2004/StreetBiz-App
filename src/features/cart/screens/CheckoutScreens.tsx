@@ -29,7 +29,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, sign, tabular, text } from '@/theme';
 import { BigNumber, Pass, Signboard } from '@/ui';
 import { formatVnd } from '@/utils/format';
-import { CART_KEY, useCart } from '../cart-api';
+import { CARTS_KEY, useCarts } from '../cart-api';
 
 type Provider = 'MOMO' | 'ZALOPAY';
 /** Only Development has the sandbox confirm/fail endpoints; elsewhere a real gateway is used. */
@@ -54,7 +54,17 @@ export function CheckoutScreen() {
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
   const online = useOnline();
-  const cart = useCart();
+  // The stall being paid for (`?storefrontId=`); with none named, the only cart there is.
+  const { storefrontId: storeParam } = useLocalSearchParams<{ storefrontId?: string }>();
+  const carts = useCarts();
+  const storeId = storeParam ? Number(storeParam) : null;
+  const cart = {
+    isPending: carts.isPending,
+    isError: carts.isError,
+    error: carts.error,
+    refetch: carts.refetch,
+    data: carts.data ? (storeId != null ? (carts.data.find((c) => c.storefrontId === storeId) ?? null) : carts.data.length === 1 ? carts.data[0] : null) : null,
+  };
   const place = useCheckoutOrder();
   const [provider, setProvider] = useState<Provider>('MOMO');
   // One key per cart and wallet (a different cart is a different purchase), kept in a ref with a synchronous
@@ -88,6 +98,14 @@ export function CheckoutScreen() {
     );
   }
   const data = cart.data;
+  if (!data && carts.data && carts.data.length > 0) {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title: 'Thanh toán' }} />
+        <StateView icon={{ sf: 'bag', md: 'shopping_bag' }} title="Chọn quán để thanh toán" body="Mỗi quán có một giỏ riêng. Mở giỏ của quán rồi bấm Đặt trước." action={{ label: 'Về Khám phá', onPress: () => router.dismissTo('/customer/explore' as Href) }} />
+      </Screen>
+    );
+  }
   if (!data || data.items.length === 0) {
     return (
       <Screen>
@@ -121,7 +139,7 @@ export function CheckoutScreen() {
           submitting.current = false;
         },
         onSuccess: async (checkout) => {
-          await Promise.all([queryClient.invalidateQueries({ queryKey: CART_KEY }), queryClient.invalidateQueries({ queryKey: ['orders', 'customer', 'list'] })]);
+          await Promise.all([queryClient.invalidateQueries({ queryKey: CARTS_KEY }), queryClient.invalidateQueries({ queryKey: ['orders', 'customer', 'list'] })]);
           router.replace(`/customer/orders/${checkout.orderId}/payment` as Href);
           // A configured MoMo merchant returns a real https page: open it; the payment screen checks on return.
           if (!isSandboxPaymentUrl(checkout.paymentUrl)) {
@@ -256,7 +274,7 @@ export function OrderPaymentScreen() {
     },
     onSuccess: async (next, kind) => {
       await refresh.update(next);
-      await queryClient.invalidateQueries({ queryKey: CART_KEY });
+      await queryClient.invalidateQueries({ queryKey: CARTS_KEY });
       if (kind === 'sync') {
         if (next.orderStatus === 'PLACED') {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

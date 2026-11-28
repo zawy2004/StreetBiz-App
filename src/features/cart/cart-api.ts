@@ -15,23 +15,45 @@ import { signInHref } from '@/features/authentication/sign-in-return';
 import { useAuthStore } from '@/store/auth-store';
 
 /**
- * The buyer's cart on the server (`/api/cart`, the web's `['commerce', 'cart']`). The backend
- * holds one stall per cart: adding a dish from another stall abandons the old cart, so the
- * app asks first. Guests are asked to sign in before anything is added.
+ * The buyer's draft carts on the server (`/api/cart/all`): one per stall they added dishes at,
+ * like Grab. Adding at another stall starts a new draft and leaves the others alone; coming back
+ * to a stall finds its cart waiting. Guests are asked to sign in before anything is added.
  */
-export const CART_KEY = ['commerce', 'cart'] as const;
+export const CARTS_KEY = ['commerce', 'carts'] as const;
 
-export function useCart() {
+export function useCarts() {
   const isCustomer = useAuthStore((s) => s.user?.role_code === 'CUSTOMER');
   return useQuery({
-    queryKey: CART_KEY,
-    queryFn: () => commerceApi.cart(),
+    queryKey: CARTS_KEY,
+    queryFn: () => commerceApi.carts(),
     enabled: isCustomer,
   });
 }
 
+/** The draft cart held at one stall, or null when there is none. */
+export function useStoreCart(storefrontId: number | null | undefined) {
+  const carts = useCarts();
+  return storefrontId == null ? null : (carts.data?.find((c) => c.storefrontId === storefrontId) ?? null);
+}
+
 export const cartCount = (cart: CommerceCart | null | undefined) =>
   cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
+
+/** Dishes across every draft cart (the number on the cart button). */
+export const cartsCount = (carts: CommerceCart[] | null | undefined) =>
+  carts?.reduce((n, c) => n + cartCount(c), 0) ?? 0;
+
+/** The list after a mutation returned a stall's cart (null or empty: that cart is gone). */
+export function putCart(
+  carts: CommerceCart[],
+  storefrontId: number,
+  next: CommerceCart | null | undefined,
+): CommerceCart[] {
+  if (!next || next.items.length === 0) return carts.filter((c) => c.storefrontId !== storefrontId);
+  return carts.some((c) => c.storefrontId === storefrontId)
+    ? carts.map((c) => (c.storefrontId === storefrontId ? next : c))
+    : [next, ...carts];
+}
 
 /**
  * Sends a guest to sign in, explaining why (the web's "Đăng nhập để đặt món"). With `comeBack`, a
@@ -50,7 +72,7 @@ export function useAddToCart() {
   const add = useMutation({
     mutationFn: (item: MarketplaceMenuItem) => commerceApi.addCartItem(item.menuItemId, 1),
     onSuccess: (cart) => {
-      queryClient.setQueryData(CART_KEY, cart);
+      queryClient.setQueryData<CommerceCart[]>(CARTS_KEY, (old) => putCart(old ?? [], cart.storefrontId, cart));
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     },
     onError: (err) => showToast(errorMessage(err), 'error'),
@@ -62,47 +84,42 @@ export function useAddToCart() {
         askToSignIn();
         return;
       }
-      const held = queryClient.getQueryData<CommerceCart | null>(CART_KEY);
-      if (held && held.items.length > 0 && held.storefrontId !== item.storefrontId) {
-        Alert.alert(
-          'Đổi sang quán khác?',
-          `Giỏ đang có ${cartCount(held)} món của ${held.storefrontName}. Mỗi đơn chỉ lấy ở một quán, nên món của ${item.storefrontName} sẽ thay cho giỏ hiện tại.`,
-          [
-            { text: 'Giữ giỏ cũ', style: 'cancel' },
-            { text: 'Thay giỏ', style: 'destructive', onPress: () => add.mutate(item) },
-          ],
-        );
-        return;
-      }
       add.mutate(item);
     },
-    [user, queryClient, add],
+    [user, add],
   );
 }
 
 /**
- * − n + on a cart line; 0 removes it. Results replace the cached cart. The server overwrites the
- * line's note on every update, so the note the buyer typed is sent back with the new quantity
- * (as the web's cart does); otherwise each tap would erase it.
+ * − n + on a cart line; 0 removes it. Results replace that stall's cart in the cache. The server
+ * overwrites the line's note on every update, so the note the buyer typed is sent back with the
+ * new quantity (as the web's cart does); otherwise each tap would erase it.
  */
 export function useSetCartQuantity() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ menuItemId, quantity }: { menuItemId: number; quantity: number }) => {
+    mutationFn: ({ storefrontId, menuItemId, quantity }: { storefrontId: number; menuItemId: number; quantity: number }) => {
       if (quantity <= 0) return commerceApi.removeCartItem(menuItemId);
-      const note = queryClient.getQueryData<CommerceCart | null>(CART_KEY)?.items.find((i) => i.menuItemId === menuItemId)?.note ?? null;
+      const note =
+        queryClient
+          .getQueryData<CommerceCart[]>(CARTS_KEY)
+          ?.find((c) => c.storefrontId === storefrontId)
+          ?.items.find((i) => i.menuItemId === menuItemId)?.note ?? null;
       return commerceApi.updateCartItem(menuItemId, Math.min(99, quantity), note);
     },
-    onSuccess: (cart) => queryClient.setQueryData(CART_KEY, cart ?? null),
+    onSuccess: (cart, { storefrontId }) =>
+      queryClient.setQueryData<CommerceCart[]>(CARTS_KEY, (old) => putCart(old ?? [], storefrontId, cart)),
     onError: (err) => showToast(errorMessage(err), 'error'),
   });
 }
 
+/** Drops one stall's cart; the other stalls' drafts stay. */
 export function useClearCart() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => commerceApi.clearCart(),
-    onSuccess: () => queryClient.setQueryData(CART_KEY, null),
+    mutationFn: (storefrontId: number) => commerceApi.clearCart(storefrontId),
+    onSuccess: (_, storefrontId) =>
+      queryClient.setQueryData<CommerceCart[]>(CARTS_KEY, (old) => putCart(old ?? [], storefrontId, null)),
     onError: (err) => showToast(errorMessage(err), 'error'),
   });
 }
