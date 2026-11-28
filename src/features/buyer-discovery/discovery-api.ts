@@ -4,7 +4,7 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import { commerceApi, type MenuItemQuery, type StorefrontQuery } from '@/core/api/commerce-api';
+import { commerceApi, type StorefrontQuery } from '@/core/api/commerce-api';
 import { useDiscoveryStore } from './discovery-store';
 
 /** Wards that have listed storefronts, nearest first once the buyer's position is known. */
@@ -31,15 +31,6 @@ export function useStorefronts(query: StorefrontQuery, enabled = true) {
     queryFn: () => commerceApi.storefronts(query),
     enabled,
     // Typing in search or flipping a filter keeps the current list until the new one arrives.
-    placeholderData: keepPreviousData,
-  });
-}
-
-export function useMenuItems(query: MenuItemQuery, enabled = true) {
-  return useQuery({
-    queryKey: ['commerce', 'menu-search', query],
-    queryFn: () => commerceApi.menuItems(query),
-    enabled,
     placeholderData: keepPreviousData,
   });
 }

@@ -212,7 +212,7 @@ export function MapScreen() {
             {showVendors && pickedVendor ? (
               <VendorCard vendor={pickedVendor} onPress={() => router.push(`/customer/explore/vendors/${pickedVendor.vendorId}` as Href)} />
             ) : picked ? (
-              <StallRow stall={picked} onPress={() => router.push(`/customer/explore/stores/${picked.storefrontId}` as Href)} />
+              <StallRow stall={picked} showSlot onPress={() => router.push(`/customer/explore/stores/${picked.storefrontId}` as Href)} />
             ) : null}
           </View>
         ) : (
