@@ -17,6 +17,7 @@ export default function AccountTab() {
       <ListGroup title="Hộ kinh doanh">
         <ListRow title="Hồ sơ đăng ký" subtitle="Đăng ký hộ kinh doanh, đổi địa chỉ" icon={{ sf: 'folder.fill', md: 'folder' }} onPress={() => go('/vendor/home/registrations')} />
         <ListRow title="Cửa hàng & thực đơn" subtitle="Gian hàng, món bán, doanh thu" icon={{ sf: 'storefront.fill', md: 'storefront' }} onPress={() => go('/vendor/home/store')} />
+        <ListRow title="Tài khoản nhận tiền" subtitle="Kết nối payOS để khách trả trước tiền món" icon={{ sf: 'building.columns.fill', md: 'account_balance' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/vendor/finance/payout-account')} />
         <ListRow title="Giấy ATTP" subtitle="An toàn thực phẩm cho món bán" icon={{ sf: 'checkmark.shield.fill', md: 'verified_user' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/vendor/home/store/food-safety')} />
         <ListRow title="Hướng dẫn bắt đầu" subtitle="6 bước từ hồ sơ tới bán hàng" icon={{ sf: 'map.fill', md: 'map' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/vendor/home/onboarding')} />
       </ListGroup>

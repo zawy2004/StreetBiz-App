@@ -640,6 +640,7 @@ export function WardMoreScreen() {
       <Stack.Screen options={{ title: 'Thêm' }} />
       <ListGroup title="Thu phí">
         <ListRow title="Thu phí & điều chỉnh" subtitle="Hợp đồng, miễn giảm, thu tại chỗ, hoàn cọc" icon={{ sf: 'banknote.fill', md: 'payments' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/ward/more/finance')} />
+        <ListRow title="Tài khoản nhận phí thuê ô" subtitle="Kết nối payOS để hộ trả phí online" icon={{ sf: 'building.columns.fill', md: 'account_balance' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/ward/more/payout-account')} />
         <ListRow title="Biên lai nộp phạt" subtitle="Đối chiếu biên lai Kho bạc hộ gửi" icon={{ sf: 'doc.text.magnifyingglass', md: 'receipt_long' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/finance/receipts')} />
         <ListRow title="Báo cáo thu" subtitle="Theo kỳ, đúng hạn, theo tuyến" icon={{ sf: 'chart.bar.fill', md: 'bar_chart' }} onPress={() => go('/ward/more/reports')} />
         <ListRow title="Hộ còn nợ phí" subtitle="Nhắc nợ trong ứng dụng" icon={{ sf: 'person.crop.circle.badge.exclamationmark', md: 'person_alert' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/debtors')} />
