@@ -15,7 +15,9 @@ import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
 import { StatusPill } from '@/components/status/StatusPill';
 import { statusLabel } from '@/core/constants/status-labels';
-import { ApiError, errorMessage, financeApi, type FinanceCheckoutDto, type PaymentProvider } from '@/core/api';
+import { BankTransferPanel } from '@/components/payment/BankTransferPanel';
+import { ApiError, errorMessage, financeApi, type BankTransferDto, type FinanceCheckoutDto, type PaymentProvider } from '@/core/api';
+import { env, isDev } from '@/core/config/env';
 import { uuid } from '@/core/utils/uuid';
 import { isSandboxPaymentUrl, redirectToPayment } from '@/features/orders/payment-redirect';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
@@ -27,7 +29,11 @@ import { ReceiptForm, ReceiptStatus, TreasuryGuide } from '../components/Treasur
 import { rememberFinancePayment, useFinancePaymentReturn } from '../payment-return';
 import { formatDay, paidShare } from '../schedule-progress';
 import { useFeeItemDetail } from '../useFeeSchedules';
-import { usePayFeeCheckout, usePenaltyTreasury } from '../useFinance';
+import { useFinanceBankTransfer } from '../bank-transfer';
+import { useFeePaymentOptions, usePayFeeCheckout, usePenaltyTreasury } from '../useFinance';
+
+/** Only Development has the sandbox confirm endpoint; elsewhere the payOS webhook settles a transfer. */
+const sandboxPayments = isDev && env.enablePaymentSandbox;
 
 /**
  * The checkout both payment screens share. One idempotency key per attempt (BR-37), reused if
@@ -40,10 +46,15 @@ import { usePayFeeCheckout, usePenaltyTreasury } from '../useFinance';
  * transaction), and when the vendor switches wallet (the server refuses a key reused for
  * another provider).
  */
-function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPaid: () => Promise<void>, provider: PaymentProvider) {
+function useCheckoutFlow(
+  run: (key: string) => Promise<FinanceCheckoutDto>,
+  onPaid: () => Promise<void>,
+  provider: PaymentProvider | undefined,
+  onBankTransfer: (result: FinanceCheckoutDto & { bankTransfer: BankTransferDto }) => void,
+) {
   const queryClient = useQueryClient();
   const key = useRef<string | null>(null);
-  const keyProvider = useRef<PaymentProvider>(provider);
+  const keyProvider = useRef<PaymentProvider | undefined>(provider);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const refreshAll = async () => {
@@ -59,7 +70,7 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
   });
 
   const pay = async () => {
-    if (busy) return;
+    if (busy || !provider) return;
     setBusy(true);
     setError(undefined);
     if (keyProvider.current !== provider) {
@@ -69,6 +80,11 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
     key.current ??= uuid();
     try {
       const result = await run(key.current);
+      // A bank transfer has no page to go to: its VietQR shows here until the money is in.
+      if (result.bankTransfer) {
+        onBankTransfer({ ...result, bankTransfer: result.bankTransfer });
+        return;
+      }
       if (!isSandboxPaymentUrl(result.paymentUrl)) {
         rememberFinancePayment(result.transactionId);
         showToast('Đang mở ví để thanh toán', 'info');
@@ -92,7 +108,11 @@ function useCheckoutFlow(run: (key: string) => Promise<FinanceCheckoutDto>, onPa
       setBusy(false);
     }
   };
-  return { pay, busy, error, momo, refreshAll };
+  /** A new method is a new checkout: the old key belongs to the transfer just left. */
+  const reset = () => {
+    key.current = null;
+  };
+  return { pay, busy, error, momo, refreshAll, reset };
 }
 
 /** V26 Thanh toán phí thuê ô (FEE-01): the instalment as a torn-off slip, the contract's progress, the wallet, pay. */
@@ -101,14 +121,44 @@ export function FeePaymentScreen() {
   const feeItemId = Number(id);
   const detail = useFeeItemDetail(feeItemId);
   const checkout = usePayFeeCheckout();
-  const [provider, setProvider] = useState<PaymentProvider>('MOMO');
+  // The methods the server offers for this fee: the ward's own payOS account is one of them only
+  // once the ward has connected it. Until the vendor picks, the first offered is selected.
+  const options = useFeePaymentOptions(feeItemId);
+  const offered = options.data?.providers ?? [];
+  const [chosen, setChosen] = useState<PaymentProvider>();
+  const provider = chosen && offered.includes(chosen) ? chosen : offered[0];
+  const queryClient = useQueryClient();
+  // payOS: the VietQR stays here until the server reports the money in, then the instalment
+  // re-reads as PAID and this screen turns into its receipt, as after MoMo.
+  const bank = useFinanceBankTransfer(`fee:${feeItemId}`, () => {
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: ['finance'] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showToast('Đã nhận chuyển khoản. Thanh toán thành công');
+      await detail.refetch();
+    })();
+  });
   const flow = useCheckoutFlow(
-    (idempotencyKey) => checkout.mutateAsync({ feeItemId, provider, idempotencyKey }),
+    (idempotencyKey) => checkout.mutateAsync({ feeItemId, provider: provider!, idempotencyKey }),
     async () => {
       await detail.refetch();
     },
     provider,
+    (result) => bank.start(result.transactionId, result.bankTransfer),
   );
+  const [simulating, setSimulating] = useState(false);
+  const simulate = async () => {
+    if (!bank.transfer) return;
+    setSimulating(true);
+    try {
+      await financeApi.sandboxConfirmPayment(bank.transfer.transactionId);
+      await bank.check();
+    } catch (err) {
+      showToast(errorMessage(err), 'error');
+    } finally {
+      setSimulating(false);
+    }
+  };
 
   if (detail.isPending) {
     return (
@@ -138,7 +188,7 @@ export function FeePaymentScreen() {
       refreshing={detail.isRefetching}
       gap={18}
       footer={
-        payable ? (
+        payable && !bank.transfer && provider ? (
           <PayBar amount={item.amount}>
             <Button label={flow.busy ? 'Đang khởi tạo…' : 'Thanh toán'} size={56} icon={{ sf: 'lock.fill', md: 'lock' }} loading={flow.busy} onPress={() => void flow.pay()} style={{ flex: 1 }} />
           </PayBar>
@@ -168,9 +218,32 @@ export function FeePaymentScreen() {
           <View style={{ width: `${Math.round(paidShare(contract) * 100)}%`, height: '100%', backgroundColor: colors.leaf }} />
         </View>
       </View>
-      {payable ? <WalletPicker value={provider} onChange={setProvider} disabled={flow.busy} /> : <Banner tone="neutral">Khoản phí này không còn cần thanh toán.</Banner>}
+      {bank.closedMessage ? <Banner tone="warning">{bank.closedMessage}</Banner> : null}
+      {!payable ? (
+        <Banner tone="neutral">Khoản phí này không còn cần thanh toán.</Banner>
+      ) : bank.transfer ? (
+        <BankTransferPanel transfer={bank.transfer.details} checking={bank.checking} onCheck={() => void bank.check()}>
+          {sandboxPayments ? <Button label="Giả lập tiền đã về (môi trường dev)" variant="secondary" loading={simulating} onPress={() => void simulate()} /> : null}
+          <Button
+            label="Chọn phương thức khác"
+            variant="secondary"
+            onPress={() => {
+              bank.cancel();
+              flow.reset();
+            }}
+          />
+        </BankTransferPanel>
+      ) : options.isPending ? (
+        <ListSkeleton rows={2} height={68} />
+      ) : options.isError ? (
+        <Banner tone="danger" action={{ label: 'Thử lại', onPress: () => void options.refetch() }}>{errorMessage(options.error)}</Banner>
+      ) : offered.length === 0 ? (
+        <Banner tone="warning" title="Chưa thanh toán trực tuyến được">{options.data?.message || 'Phường chưa mở phương thức thanh toán trực tuyến cho khoản phí này. Hãy nộp tại trụ sở phường.'}</Banner>
+      ) : (
+        <WalletPicker value={provider} onChange={setChosen} disabled={flow.busy} providers={offered} payeeName={options.data?.payee?.name} />
+      )}
       {flow.error ? <Banner tone="danger">{flow.error}</Banner> : null}
-      {payable ? <SafePaySteps /> : null}
+      {payable && !bank.transfer && provider && provider !== 'PAYOS' ? <SafePaySteps /> : null}
     </Screen>
   );
 }
