@@ -195,6 +195,7 @@ function Facade({ store, contracts }: { store: SellerStore; contracts: RentalCho
             </View>
           ) : null}
           <Button label="Quản lý thực đơn" icon={{ sf: 'menucard.fill', md: 'restaurant_menu' }} onPress={() => go(`/vendor/home/store/menu?storefrontId=${store.storefrontId}`)} />
+          <Button label="Giờ mở cửa" variant="secondary" icon={{ sf: 'clock', md: 'schedule' }} onPress={() => go(`/vendor/home/store/hours?storefrontId=${store.storefrontId}`)} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button label="Giấy ATTP" variant="secondary" icon={{ sf: 'checkmark.shield', md: 'verified_user' }} onPress={() => go(`/vendor/home/store/food-safety?storefrontId=${store.storefrontId}`)} style={{ flex: 1, paddingHorizontal: 12 }} />
             <Button label="Sửa" variant="secondary" icon={{ sf: 'pencil', md: 'edit' }} onPress={() => go(`/vendor/home/store/edit?id=${store.storefrontId}`)} style={{ flex: 1, paddingHorizontal: 12 }} />
