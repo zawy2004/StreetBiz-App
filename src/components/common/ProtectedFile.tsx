@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showToast } from '@/components/feedback/Toast';
 import { downloadToCache, errorMessage } from '@/core/api';
+import { DISPOSED_EVIDENCE_HINT, DISPOSED_EVIDENCE_LABEL, isDisposedEvidence } from '@/core/constants/disposed-evidence';
 import { colors, fonts, radius, text } from '@/theme';
 import { Icon } from './Icon';
 
@@ -35,9 +36,33 @@ export async function shareProtectedFile(fileUrl: string, fileName?: string, mim
 
 /**
  * An evidence document as a tile: the photo itself (fetched with the token), or a PDF mark
- * that opens in the phone's viewer. A photo opens full screen on tap.
+ * that opens in the phone's viewer. A photo opens full screen on tap. A file the retention sweep
+ * has deleted (BR-47) says so in words and is never downloaded.
  */
 export function ProtectedFileTile({ fileUrl, label }: { fileUrl: string; label: string }) {
+  if (isDisposedEvidence(fileUrl)) return <DisposedFileTile label={label} />;
+  return <StoredFileTile fileUrl={fileUrl} label={label} />;
+}
+
+function DisposedFileTile({ label }: { label: string }) {
+  return (
+    <View style={{ width: '47.5%', flexGrow: 1, gap: 6 }}>
+      <View
+        accessible
+        accessibilityLabel={`${label}: ${DISPOSED_EVIDENCE_LABEL}. ${DISPOSED_EVIDENCE_HINT}`}
+        style={{ height: 116, borderRadius: radius.photo, borderCurve: 'continuous', backgroundColor: colors.sunken, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 8 }}
+      >
+        <Icon sf="calendar.badge.clock" md="event_busy" size={24} color={colors.muted} />
+        <Text style={[text.caption, { color: colors.ink, fontFamily: fonts.semibold, textAlign: 'center' }]}>{DISPOSED_EVIDENCE_LABEL}</Text>
+      </View>
+      <Text style={[text.footnote, { color: colors.ink, fontFamily: fonts.semibold }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function StoredFileTile({ fileUrl, label }: { fileUrl: string; label: string }) {
   const pdf = isPdf(fileUrl);
   const file = useProtectedFile(pdf ? null : fileUrl);
   const [open, setOpen] = useState(false);

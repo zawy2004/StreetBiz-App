@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 
 import { Card, KeyValueList } from '@/components/common/Blocks';
 import { Button } from '@/components/common/Button';
+import { CopyButton } from '@/components/common/CopyButton';
 import { Icon } from '@/components/common/Icon';
 import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
 import { Skeleton } from '@/components/feedback/Skeleton';
@@ -158,7 +159,10 @@ export function InvoiceDetailScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
               <View style={{ flex: 1, gap: 6 }}>
                 <Text style={{ fontFamily: fonts.heavy, fontSize: 15, lineHeight: 20, color: penalty ? colors.onDanger : colors.primary }}>{penalty ? 'Biên lai thu tiền phạt' : 'Biên lai thu phí thuê ô'}</Text>
-                <Text selectable style={[{ fontFamily: fonts.code, fontSize: 18, lineHeight: 22, color: colors.ink }, tabular]}>{invoice.invoiceNumber}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Text selectable style={[{ flexShrink: 1, fontFamily: fonts.code, fontSize: 18, lineHeight: 22, color: colors.ink }, tabular]}>{invoice.invoiceNumber}</Text>
+                  <CopyButton value={invoice.invoiceNumber} what="số hoá đơn" />
+                </View>
               </View>
               {invoice.paidAt ? <PaidStamp date={invoice.paidAt} /> : null}
             </View>
@@ -177,7 +181,17 @@ export function InvoiceDetailScreen() {
               invoice.slotCode ? { label: 'Ô', value: <Plate code={invoice.slotCode} prefix="Ô" /> } : null,
               penalty && invoice.decisionNumber ? { label: 'Quyết định xử phạt', value: invoice.decisionNumber } : null,
               invoice.paymentProvider ? { label: 'Thanh toán qua', value: PROVIDER_LABEL[invoice.paymentProvider] ?? invoice.paymentProvider } : null,
-              invoice.providerReference ? { label: 'Mã giao dịch', value: invoice.providerReference, mono: true } : null,
+              invoice.providerReference
+                ? {
+                    label: 'Mã giao dịch',
+                    value: (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                        <Text selectable style={[{ flexShrink: 1, fontFamily: fonts.code, fontSize: 15, color: colors.ink }, tabular]}>{invoice.providerReference}</Text>
+                        <CopyButton value={invoice.providerReference} what="mã giao dịch" />
+                      </View>
+                    ),
+                  }
+                : null,
               invoice.paidAt ? { label: 'Thanh toán lúc', value: formatVietnamDateTime(invoice.paidAt) } : null,
             ]}
           />
