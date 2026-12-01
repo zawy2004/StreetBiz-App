@@ -3,6 +3,7 @@ import { ActivityIndicator, AppState, Linking, Pressable, Text, View } from 'rea
 import QRCode from 'react-native-qrcode-svg';
 
 import { Button } from '@/components/common/Button';
+import { CopyButton } from '@/components/common/CopyButton';
 import { Icon } from '@/components/common/Icon';
 import type { BankTransferDto } from '@/core/api';
 import { colors, fonts, radius, shadow, tabular, text } from '@/theme';
@@ -45,7 +46,7 @@ export function useBankTransferPolling(active: boolean, poll: () => void, interv
 
 /**
  * "Chuyển khoản qua VietQR": the QR for the payer's banking app and the same details to type by
- * hand (long-press to copy). The transfer content is the payment code and is marked as required:
+ * hand, each with a copy button. The transfer content is the payment code and is marked as required:
  * without it the money cannot be matched. Nothing here says the payment worked; the screen moves
  * on only when the server reports it.
  */
@@ -62,12 +63,13 @@ export function BankTransferPanel({
 }) {
   const checkoutUrl = safeCheckoutUrl(transfer.checkoutUrl);
   const qrLabel = `Mã VietQR chuyển ${formatVnd(transfer.amount)} tới ${transfer.bankName} ${transfer.accountNumber}, nội dung ${transfer.transferContent}`;
-  const rows: { label: string; value: string; strong?: boolean }[] = [
+  // `copy` is what lands on the clipboard: the amount as bare digits, ready to paste into a bank app.
+  const rows: { label: string; value: string; strong?: boolean; copy?: string }[] = [
     { label: 'Ngân hàng', value: transfer.bankName },
-    { label: 'Số tài khoản', value: transfer.accountNumber },
+    { label: 'Số tài khoản', value: transfer.accountNumber, copy: transfer.accountNumber },
     ...(transfer.accountName ? [{ label: 'Chủ tài khoản', value: transfer.accountName }] : []),
-    { label: 'Số tiền', value: formatVnd(transfer.amount) },
-    { label: 'Nội dung chuyển khoản', value: transfer.transferContent, strong: true },
+    { label: 'Số tiền', value: formatVnd(transfer.amount), copy: String(transfer.amount) },
+    { label: 'Nội dung chuyển khoản', value: transfer.transferContent, strong: true, copy: transfer.transferContent },
   ];
 
   return (
@@ -96,18 +98,21 @@ export function BankTransferPanel({
 
       <View style={{ borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.sunken, paddingHorizontal: 14 }}>
         {rows.map((row, i) => (
-          <View key={row.label} style={{ paddingVertical: 10, gap: 2, borderTopWidth: i ? 1 : 0, borderTopColor: colors.separator }}>
-            <Text style={[text.caption, { color: colors.muted }]}>{row.label}</Text>
-            <Text selectable style={[{ fontFamily: row.strong ? fonts.heavy : fonts.semibold, fontSize: row.strong ? 17 : 15.5, color: row.strong ? colors.primary : colors.ink }, tabular]}>
-              {row.value}
-            </Text>
+          <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.separator }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[text.caption, { color: colors.muted }]}>{row.label}</Text>
+              <Text selectable style={[{ fontFamily: row.strong ? fonts.heavy : fonts.semibold, fontSize: row.strong ? 17 : 15.5, color: row.strong ? colors.primary : colors.ink }, tabular]}>
+                {row.value}
+              </Text>
+            </View>
+            {row.copy ? <CopyButton value={row.copy} what={row.label.toLowerCase()} /> : null}
           </View>
         ))}
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Icon sf="info.circle.fill" md="info" size={16} color={colors.onMango} style={{ marginTop: 2 }} />
         <Text style={[text.footnote, { flex: 1, color: colors.onMango }]}>
-          Giữ nguyên nội dung {transfer.transferContent} và đúng số tiền. Thiếu hoặc sai nội dung, hệ thống không nhận ra khoản của bạn. Nhấn giữ để sao chép.
+          Giữ nguyên nội dung {transfer.transferContent} và đúng số tiền. Thiếu hoặc sai nội dung, hệ thống không nhận ra khoản của bạn.
         </Text>
       </View>
 
