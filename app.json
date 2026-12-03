@@ -89,6 +89,12 @@
     "experiments": {
       "typedRoutes": true
     },
-    "icon": "./src/assets/app/icon.png"
+    "icon": "./src/assets/app/icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "a2ad069c-6d54-40a1-878e-41b130eb0e0c"
+      }
+    },
+    "owner": "zawy2004"
   }
 }
