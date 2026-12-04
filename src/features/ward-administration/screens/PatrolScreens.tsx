@@ -13,8 +13,6 @@ import { Button } from '@/components/common/Button';
 import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
-import { Sheet } from '@/components/common/Sheet';
-import { SheetOption } from '@/components/common/SheetOption';
 import { Banner } from '@/components/feedback/Banner';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
@@ -41,6 +39,7 @@ import { Pass, Plate, RoundButton, Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { GeofenceDrift } from '../components/GeofenceDrift';
 import { AiSuggestionCard } from '../components/ReviewParts';
+import { ViolationTargetPicker, type PickedTarget } from '../components/ViolationTargetPicker';
 import { daysUntil, parseFineBracket, vnDateOf } from '../violation-utils';
 import { complianceApi, violationTypeLabels, wardApi, type InspectPermitResult, type WardViolationDetail } from '../ward-api';
 
@@ -450,25 +449,12 @@ export function RecordViolationScreen() {
   const report = source.data;
   const fixedVendor = params.vendorId ? Number(params.vendorId) : (report?.vendorId ?? undefined);
   const picker = useFilePicker();
-  const vendors = useQuery({
-    queryKey: ['ward', 'violation-vendors'],
-    queryFn: () => complianceApi.listEnrollments('APPROVED'),
-    // A violation is recorded against the household, and one household may hold several
-    // approved registrations: list each household once, with all its business names.
-    select: (items) => {
-      const byVendor = new Map<number, (typeof items)[number]>();
-      for (const i of items) {
-        const seen = byVendor.get(i.vendorId);
-        byVendor.set(i.vendorId, seen ? { ...seen, displayName: `${seen.displayName} · ${i.displayName}` } : i);
-      }
-      return [...byVendor.values()];
-    },
-    enabled: !fixedVendor && (!sourceId || source.isFetched),
-  });
   const schedules = useQuery({ queryKey: ['ward', 'penalty-schedules', 'today'], queryFn: () => complianceApi.listPenaltySchedules() });
-  const [pickedVendor, setVendorId] = useState<number | undefined>();
-  const vendorId = fixedVendor ?? pickedVendor;
-  const [vendorSheet, setVendorSheet] = useState(false);
+  // Searched on the server (ViolationTargetPicker); nothing is chosen for the officer, so a record
+  // never lands on the first name of a list. A picked slot names its own contract and slot.
+  const [picked, setPicked] = useState<PickedTarget | null>(null);
+  const pickedHousehold = picked?.kind === 'household' ? picked : null;
+  const vendorId = fixedVendor ?? pickedHousehold?.vendorId;
   const [typeCode, setTypeCode] = useState<string | null>(null);
   // Untouched (null), the description is the report's own account; once typed in, the officer's.
   const [typedDescription, setDescription] = useState<string | null>(null);
@@ -482,19 +468,21 @@ export function RecordViolationScreen() {
   // The report's suggested type (rule-based, not AI) leads only when this ward can record it.
   const suggested = report?.suggestedViolationType;
   const suggestedAvailable = suggested ? (types.length ? types.some((t) => t.violationType === suggested) : suggested in violationTypeLabels) : false;
-  const chosenType = typeCode ?? (suggestedAvailable ? suggested! : undefined) ?? types[0]?.violationType ?? 'UNAUTHORIZED_BUSINESS_USE';
+  // Only the officer's tap or the report's own suggestion chooses: no first-row default.
+  const chosenType = typeCode ?? (suggestedAvailable ? suggested! : undefined);
   const schedule = types.find((s) => s.violationType === chosenType);
-  const vendorName = report?.vendorName && report.vendorId === fixedVendor ? report.vendorName : fixedVendor ? `Mã hộ ${fixedVendor}` : vendors.data?.find((v) => v.vendorId === vendorId)?.displayName;
-  const slotId = params.slotId ? Number(params.slotId) : (report?.slotId ?? undefined);
+  const vendorName = report?.vendorName && report.vendorId === fixedVendor ? report.vendorName : fixedVendor ? `Mã hộ ${fixedVendor}` : undefined;
+  const slotId = pickedHousehold?.slot?.slotId ?? (params.slotId ? Number(params.slotId) : (report?.slotId ?? undefined));
+  const contractId = pickedHousehold?.slot?.contractId ?? (params.contractId ? Number(params.contractId) : undefined);
 
   const submit = useMutation({
     mutationFn: async () => {
       const evidence = photo ? await complianceApi.uploadEvidence(photo) : undefined;
       return complianceApi.recordViolation({
-        contractId: params.contractId ? Number(params.contractId) : undefined,
+        contractId,
         slotId,
         vendorId,
-        violationType: chosenType,
+        violationType: chosenType!,
         description: description.trim(),
         // A new scene photo replaces the reporter's; otherwise the report's own photo is the evidence.
         evidenceUrl: evidence?.fileUrl ?? report?.evidenceUrl ?? undefined,
@@ -521,7 +509,8 @@ export function RecordViolationScreen() {
     },
   });
   const send = () => {
-    if (!vendorId) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
+    if (!vendorId && !slotId && !picked) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
+    if (!chosenType) return showToast('Chọn hành vi vi phạm.', 'error');
     if (!description.trim()) return showToast('Mô tả hành vi tại hiện trường.', 'error');
     submit.mutate();
   };
@@ -560,19 +549,21 @@ export function RecordViolationScreen() {
         ) : null}
 
         <Heading title="Hộ kinh doanh vi phạm" />
-        <Pressable
-          disabled={!!fixedVendor}
-          onPress={() => setVendorSheet(true)}
-          accessibilityRole="button"
-          accessibilityLabel={vendorName ? `Hộ kinh doanh vi phạm: ${vendorName}` : 'Chọn hộ kinh doanh vi phạm'}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: pressed ? colors.signTint : vendorId ? colors.card : colors.mangoTint, borderWidth: vendorId ? 0 : 2, borderStyle: 'dashed', borderColor: colors.mango, boxShadow: vendorId ? shadow.card : undefined })}
-        >
-          <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: vendorId ? colors.signTint : colors.white, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon sf="person.crop.square.fill" md="badge" size={23} color={vendorId ? colors.sign : colors.onMango} />
+        {fixedVendor ? (
+          // Fixed by the permit check or the report: shown, not changed here.
+          <View
+            accessible
+            accessibilityLabel={`Hộ kinh doanh vi phạm: ${vendorName}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}
+          >
+            <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.signTint, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon sf="person.crop.square.fill" md="badge" size={23} color={colors.sign} />
+            </View>
+            <Text style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 16.5, lineHeight: 22, color: colors.ink }}>{vendorName}</Text>
           </View>
-          <Text style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 16.5, lineHeight: 22, color: vendorId ? colors.ink : colors.onMango }}>{vendorName ?? 'Chọn hộ kinh doanh'}</Text>
-          {!fixedVendor ? <Icon sf="chevron.down" md="expand_more" size={15} color={colors.muted} /> : null}
-        </Pressable>
+        ) : (
+          <ViolationTargetPicker value={picked} onChange={setPicked} />
+        )}
 
         <Heading title="Hành vi vi phạm" />
         {schedules.isPending ? (
@@ -659,12 +650,6 @@ export function RecordViolationScreen() {
           {explanationRequired ? <Segments value={explanationMethod} onChange={setExplanationMethod} options={[{ key: 'WRITTEN', label: 'Bằng văn bản' }, { key: 'DIRECT', label: 'Trực tiếp' }]} /> : null}
         </Panel>
       </Screen>
-      <Sheet visible={vendorSheet} onClose={() => setVendorSheet(false)} title="Hộ kinh doanh">
-        {vendors.isPending ? <ListSkeleton rows={3} height={52} /> : null}
-        {(vendors.data ?? []).map((v, i, all) => (
-          <SheetOption key={v.vendorId} title={v.displayName} subtitle={v.ownerName} selected={v.vendorId === vendorId} last={i === all.length - 1} onPress={() => { setVendorId(v.vendorId); setVendorSheet(false); }} />
-        ))}
-      </Sheet>
       {picker.sheet}
     </View>
   );
