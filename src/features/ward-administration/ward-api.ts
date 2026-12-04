@@ -480,12 +480,37 @@ export type WardRenewalDetail = WardRenewalItem & {
   scorecard: WardVendorComplianceScorecard;
 };
 
+/** A contract in force (ACTIVE or SUSPENDED) that a violation can be recorded against. */
+export type WardViolationTargetSlot = {
+  contractId: number;
+  slotId: number;
+  slotCode: string;
+  zoneName: string;
+  contractStatus: string;
+};
+/** One household of the ward, with its store names and the slots it holds now. */
+export type WardViolationTarget = {
+  vendorId: number;
+  ownerName: string;
+  phone: string;
+  storeNames: string[];
+  slots: WardViolationTargetSlot[];
+};
+/** At most 20 households per answer; `total` says how many matched in all. */
+export type WardViolationTargets = { items: WardViolationTarget[]; total: number };
+
 export const complianceApi = {
   listEnrollments: (status?: string, page = 1) =>
     apiGet<WardEnrollmentItem[]>(
       `/ward/enrollments?${new URLSearchParams({ ...(status ? { status } : {}), page: String(page) })}`,
     ),
   getEnrollment: (id: string) => apiGet<WardEnrollmentDetail>(`/ward/enrollments/${id}`),
+  /** Households of the ward for a violation record, searched on the server by store name, owner,
+   * phone or slot code (tone marks ignored). An empty query returns the first 20. */
+  searchViolationTargets: (query: string) =>
+    apiGet<WardViolationTargets>(
+      `/ward/violation-targets${query ? `?${new URLSearchParams({ q: query })}` : ''}`,
+    ),
   /** The action word the API validates (WardComplianceUseCases), not the resulting status. */
   decideEnrollment: (id: string, decision: 'APPROVE' | 'REJECT' | 'MORE_INFO', reason: string, expectedStatus: string) =>
     apiPost<WardEnrollmentDetail>(`/ward/enrollments/${id}/decision`, {
