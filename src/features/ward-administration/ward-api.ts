@@ -553,7 +553,7 @@ export const complianceApi = {
     }),
   permitAction: (
     permitId: number,
-    action: 'SUSPEND' | 'REVOKE',
+    action: 'SUSPEND' | 'REINSTATE' | 'REVOKE',
     reason: string,
     basedOnComplianceThreshold = false,
   ) =>

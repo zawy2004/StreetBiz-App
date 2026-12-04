@@ -149,8 +149,12 @@ export function RegistrationDetailScreen() {
     go('/register-business');
   };
 
+  const withdrawNote =
+    r.registrationStatus === 'APPROVED'
+      ? 'Hồ sơ này đã được phường duyệt. Rút hồ sơ là mất kết quả duyệt: muốn kinh doanh lại, bạn phải nộp hồ sơ mới và chờ duyệt từ đầu.'
+      : 'Bạn có thể nộp lại hồ sơ mới bất cứ lúc nào.';
   const confirmWithdraw = () =>
-    Alert.alert('Rút hồ sơ đăng ký?', 'Bạn có thể nộp lại hồ sơ mới bất cứ lúc nào.', [
+    Alert.alert('Rút hồ sơ đăng ký?', withdrawNote, [
       { text: 'Huỷ', style: 'cancel' },
       {
         text: 'Rút hồ sơ',

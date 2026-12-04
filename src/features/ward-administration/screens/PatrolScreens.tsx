@@ -296,7 +296,7 @@ function InspectVerdict({ result: r, checkedAt, onAgain }: { result: InspectPerm
         {ownWard ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button label="Lập biên bản" variant={valid ? 'secondary' : 'primary'} icon={{ sf: 'exclamationmark.triangle.fill', md: 'gavel' }} onPress={() => go(`/ward/patrol/violations/new?contractId=${r.contractId ?? ''}&slotId=${r.slotId ?? ''}&vendorId=${r.vendorId ?? ''}`)} style={{ flex: 1 }} />
-            {r.permitId ? <Button label="Đình chỉ / thu hồi" variant="secondary" onPress={() => go(`/ward/patrol/permits/${r.permitId}/action`)} style={{ flex: 1 }} /> : null}
+            {r.permitId ? <Button label={r.effectiveStatus === 'SUSPENDED' ? 'Gỡ đình chỉ / thu hồi' : 'Đình chỉ / thu hồi'} variant="secondary" onPress={() => go(`/ward/patrol/permits/${r.permitId}/action${r.effectiveStatus === 'SUSPENDED' ? '?suspended=1' : ''}`)} style={{ flex: 1 }} /> : null}
           </View>
         ) : null}
         {valid ? null : <Button label="Quét mã khác" variant="secondary" icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={onAgain} />}
@@ -331,22 +331,45 @@ function ActionStamp({ label, ink }: { label: string; ink: string }) {
   );
 }
 
+type PermitAction = 'SUSPEND' | 'REINSTATE' | 'REVOKE';
+
+const PERMIT_ACTIONS = {
+  SUSPEND: {
+    label: 'Tạm đình chỉ', short: 'Đình chỉ', done: 'Đã tạm đình chỉ giấy phép', ask: 'Tạm đình chỉ giấy phép?',
+    effect: 'sẽ không còn hiệu lực cho tới khi phường gỡ đình chỉ', title: 'Tạm thời',
+    detail: 'Giấy phép tạm mất hiệu lực; phường có thể gỡ đình chỉ sau.', icon: { sf: 'pause.circle.fill', md: 'pause_circle' },
+  },
+  REINSTATE: {
+    label: 'Gỡ đình chỉ', short: 'Gỡ đình chỉ', done: 'Đã gỡ đình chỉ giấy phép', ask: 'Gỡ đình chỉ giấy phép?',
+    effect: 'sẽ có hiệu lực trở lại đến hết thời hạn hợp đồng', title: 'Cho bán lại',
+    detail: 'Dùng khi hộ đã khắc phục vi phạm.', icon: { sf: 'checkmark.circle.fill', md: 'check_circle' },
+  },
+  REVOKE: {
+    label: 'Thu hồi', short: 'Thu hồi', done: 'Đã thu hồi giấy phép', ask: 'Thu hồi giấy phép vĩnh viễn?',
+    effect: 'sẽ không còn hiệu lực', title: 'Vĩnh viễn',
+    detail: 'Thu hồi là vĩnh viễn: hợp đồng kết thúc, ô được mở lại.', icon: { sf: 'xmark.octagon.fill', md: 'block' },
+  },
+} as const;
+
 /**
- * W11 Đình chỉ / thu hồi giấy phép (WARD-11, BR-35), v5 (screens/v5/ward-ops.md): the permit as
+ * W11 Đình chỉ / gỡ đình chỉ / thu hồi giấy phép (WARD-11, BR-35), v5 (screens/v5/ward-ops.md): the permit as
  * a pass with the ward's stamp for the chosen action across it, what the action does, a 5–500
  * character reason, and a native confirmation. The confirming button is the danger red.
  */
 export function PermitActionScreen() {
-  const { permitId } = useLocalSearchParams<{ permitId: string }>();
+  const { permitId, suspended } = useLocalSearchParams<{ permitId: string; suspended?: string }>();
   const cache = useQueryClient();
-  const [action, setAction] = useState<'SUSPEND' | 'REVOKE'>('SUSPEND');
+  // A suspended permit can be reinstated; any other one can be suspended.
+  const first = suspended ? 'REINSTATE' : 'SUSPEND';
+  const [action, setAction] = useState<PermitAction>(first);
+  const words = PERMIT_ACTIONS[action];
   const [reason, setReason] = useState('');
   const [threshold, setThreshold] = useState(false);
   const submit = useMutation({
     mutationFn: () => complianceApi.permitAction(Number(permitId), action, reason.trim(), threshold),
     onSuccess: async () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      showToast(action === 'SUSPEND' ? 'Đã tạm đình chỉ giấy phép' : 'Đã thu hồi giấy phép');
+      showToast(words.done);
       await cache.invalidateQueries({ queryKey: ['ward'] });
       router.back();
     },
@@ -354,14 +377,15 @@ export function PermitActionScreen() {
   });
   const ok = reason.trim().length >= 5 && reason.trim().length <= 500;
   const confirm = () =>
-    Alert.alert(action === 'SUSPEND' ? 'Tạm đình chỉ giấy phép?' : 'Thu hồi giấy phép vĩnh viễn?', `Giấy phép #${permitId} sẽ không còn hiệu lực${action === 'SUSPEND' ? ' cho tới khi phường gỡ đình chỉ' : ''}. Hộ kinh doanh được thông báo.`, [
+    Alert.alert(words.ask, `Giấy phép #${permitId} ${words.effect}. Hộ kinh doanh được thông báo.`, [
       { text: 'Quay lại', style: 'cancel' },
-      { text: action === 'SUSPEND' ? 'Đình chỉ' : 'Thu hồi', style: 'destructive', onPress: () => submit.mutate() },
+      { text: words.short, style: action === 'REINSTATE' ? 'default' : 'destructive', onPress: () => submit.mutate() },
     ]);
   const revoke = action === 'REVOKE';
+  const reinstate = action === 'REINSTATE';
   const ink = revoke ? colors.danger : colors.onMango;
   return (
-    <Screen footer={<Button label="Xác nhận xử lý" variant="danger" size={56} icon={{ sf: revoke ? 'xmark.seal.fill' : 'pause.circle.fill', md: revoke ? 'gpp_bad' : 'pause_circle' }} loading={submit.isPending} disabled={!ok} onPress={confirm} />}>
+    <Screen footer={<Button label="Xác nhận xử lý" variant={reinstate ? 'primary' : 'danger'} size={56} icon={words.icon} loading={submit.isPending} disabled={!ok} onPress={confirm} />}>
       <Stack.Screen options={{ title: `Giấy phép #${permitId}` }} />
       <Pass
         accent={revoke ? colors.danger : colors.sticker}
@@ -371,29 +395,31 @@ export function PermitActionScreen() {
               <Text style={{ fontFamily: fonts.bold, fontSize: 13.5, color: colors.muted }}>Giấy phép vỉa hè</Text>
               <Text maxFontSizeMultiplier={1.3} adjustsFontSizeToFit numberOfLines={1} style={[sign.figure, tabular, { color: colors.ink }]}>{`#${permitId}`}</Text>
             </View>
-            <ActionStamp label={revoke ? 'Thu hồi' : 'Tạm đình chỉ'} ink={ink} />
+            <ActionStamp label={words.label} ink={ink} />
           </View>
         }
       />
-      <Segments<'SUSPEND' | 'REVOKE'> value={action} onChange={setAction} options={[{ key: 'SUSPEND', label: 'Tạm đình chỉ' }, { key: 'REVOKE', label: 'Thu hồi' }]} />
+      <Segments<PermitAction> value={action} onChange={setAction} options={[{ key: first, label: PERMIT_ACTIONS[first].label }, { key: 'REVOKE', label: 'Thu hồi' }]} />
       <StatusHeader
-        tone={revoke ? 'danger' : 'pending'}
-        icon={revoke ? { sf: 'xmark.octagon.fill', md: 'block' } : { sf: 'pause.circle.fill', md: 'pause_circle' }}
-        title={revoke ? 'Vĩnh viễn' : 'Tạm thời'}
-        detail={action === 'SUSPEND' ? 'Giấy phép tạm mất hiệu lực; phường có thể gỡ đình chỉ sau.' : 'Thu hồi là vĩnh viễn: hợp đồng kết thúc, ô được mở lại.'}
+        tone={revoke ? 'danger' : reinstate ? 'ok' : 'pending'}
+        icon={words.icon}
+        title={words.title}
+        detail={words.detail}
       />
       <Heading title="Lý do xử lý" />
       <TextField label="Lý do xử lý" value={reason} onChangeText={(v) => setReason(v.slice(0, 500))} multiline placeholder="Bắt buộc, 5–500 ký tự" hint={`${reason.trim().length}/500 ký tự`} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {['Tái phạm lấn chiếm lối đi', 'Không nộp phạt đúng hạn', 'Kinh doanh sai vị trí được cấp'].map((p) => (
+        {(reinstate ? ['Đã khắc phục vi phạm', 'Đã nộp đủ phí và tiền phạt'] : ['Tái phạm lấn chiếm lối đi', 'Không nộp phạt đúng hạn', 'Kinh doanh sai vị trí được cấp']).map((p) => (
           <Chip key={p} label={p} icon={{ sf: 'plus', md: 'add' }} onPress={() => setReason((r) => (r.trim() ? `${r.trim()}. ${p}` : p).slice(0, 500))} />
         ))}
       </View>
-      <Panel>
-        <Checkbox checked={threshold} onChange={setThreshold}>
-          <Text style={[text.footnote, { color: colors.ink }]}>Căn cứ ngưỡng tuân thủ phường đã cấu hình (số vi phạm / phạt quá hạn)</Text>
-        </Checkbox>
-      </Panel>
+      {reinstate ? null : (
+        <Panel>
+          <Checkbox checked={threshold} onChange={setThreshold}>
+            <Text style={[text.footnote, { color: colors.ink }]}>Căn cứ ngưỡng tuân thủ phường đã cấu hình (số vi phạm / phạt quá hạn)</Text>
+          </Checkbox>
+        </Panel>
+      )}
     </Screen>
   );
 }

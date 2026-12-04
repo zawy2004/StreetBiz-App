@@ -16,6 +16,8 @@ import type { NotificationItem } from './notifications-api';
  *   PERMIT_ISSUED             RentalContract                 application approved, permit issued
  *   PERMIT_APPLICATION_REJECTED RentalApplication            application rejected
  *   PERMIT_STATUS_SUSPENDED   DigitalPermit                  permit suspended or revoked
+ *   PERMIT_REINSTATED         DigitalPermit                  suspension lifted
+ *   CONTRACT_EXPIRED          RentalContract                 term over, slot open to others again
  *   RENEWAL_APPROVED/REJECTED RenewalRequest                 renewal reviewed
  *   WARD_REVIEW               proposals / conflicts / transfers   ward decided a slot case
  *   SLOT_PRICE_CHANGED        SidewalkSlot                   price of a slot the vendor applied for
@@ -93,7 +95,7 @@ export function notificationTarget(item: NotificationItem, role: RoleCode | unde
     case 'RentalContract':
       // A fee notice about a contract opens its schedule; a permit notice opens the contract.
       if (!id) return '/vendor/slots/contracts';
-      return item.type === 'PERMIT_ISSUED'
+      return item.type === 'PERMIT_ISSUED' || item.type === 'CONTRACT_EXPIRED'
         ? `/vendor/slots/contracts/${id}`
         : `/vendor/finance/contracts/${id}`;
     case 'PaymentTransaction':
@@ -148,6 +150,7 @@ export function notificationVisual(item: NotificationItem): { icon: { sf: string
     case 'PENALTY_SANCTION_ISSUED':
       return { icon: { sf: 'exclamationmark.octagon.fill', md: 'report' }, tone: 'error' };
     case 'PERMIT_ISSUED':
+    case 'PERMIT_REINSTATED':
     case 'RENEWAL_APPROVED':
       return { icon: { sf: 'checkmark.shield.fill', md: 'verified_user' }, tone: 'success' };
     case 'PERMIT_STATUS_SUSPENDED':
@@ -163,6 +166,7 @@ export function notificationVisual(item: NotificationItem): { icon: { sf: string
     case 'ZONE_PRICE_CHANGED':
     case 'ZONE_FEES_CHANGED':
       return { icon: { sf: 'tag.fill', md: 'sell' }, tone: 'warning' };
+    case 'CONTRACT_EXPIRED':
     case 'ZONE_HOURS_CHANGED':
       return { icon: { sf: 'clock.fill', md: 'schedule' }, tone: 'neutral' };
     case 'FOOD_SAFETY':
