@@ -1,6 +1,8 @@
 import { router, Stack, type Href } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { StateView } from '@/components/feedback/StateView';
@@ -10,9 +12,12 @@ import { relativeTime } from '@/features/account-management/account-format';
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, statusTones, tabular, text } from '@/theme';
 import {
+  NOTIFICATION_GROUPS,
+  notificationGroup,
   notificationTarget,
   notificationVisual,
   splitByRecency,
+  type NotificationGroup,
   type NotificationTone,
 } from './notification-routing';
 import { useNotifications, type NotificationItem } from './notifications-api';
@@ -74,7 +79,10 @@ function Row({ item, onPress }: { item: NotificationItem; onPress: () => void })
 export function NotificationsScreen() {
   const role = useAuthStore((s) => s.user?.role_code);
   const n = useNotifications();
-  const { recent, earlier } = splitByRecency(n.items);
+  const [about, setAbout] = useState<NotificationGroup | null>(null);
+  // Only the groups this account really receives; one group alone needs no filter.
+  const groups = NOTIFICATION_GROUPS.filter((g) => n.items.some((i) => notificationGroup(i.type) === g.key));
+  const { recent, earlier } = splitByRecency(about ? n.items.filter((i) => notificationGroup(i.type) === about) : n.items);
   const unread = n.items.filter((i) => !i.read).length;
 
   const open = (item: NotificationItem) => {
@@ -155,6 +163,13 @@ export function NotificationsScreen() {
                 </>
               )}
             </View>
+            {groups.length > 1 ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {groups.map((g) => (
+                  <Chip key={g.key} label={g.label} selected={about === g.key} onPress={() => setAbout((v) => (v === g.key ? null : g.key))} />
+                ))}
+              </View>
+            ) : null}
             {group('Mới', recent)}
             {group('Trước đó', earlier)}
           </>
