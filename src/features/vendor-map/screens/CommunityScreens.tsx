@@ -31,6 +31,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, Plate, Section, Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime } from '@/utils/format';
 import { communityApi, CommunityApiError, type PermitVerification, type VendorReportType } from '../community-api';
+import { VerdictFoodSafety } from '../components/FoodSafetyPanel';
 import { CityFeedbackLinks, ReportChoices, VerdictPriceBoard } from '../components/PriceBoardPanel';
 
 const go = (href: string) => router.push(href as Href);
@@ -281,6 +282,7 @@ function Verdict({
         {distance != null && distance > 100 ? <Banner tone="warning">Quầy bạn đang đứng có thể không đúng ô được cấp phép.</Banner> : null}
         {/* Prices only under a valid permit (BUY-06); an invalid one shows no board at all. */}
         <VerdictPriceBoard result={result} printedVersion={printedVersion} />
+        <VerdictFoodSafety result={result} />
         {/* A valid permit usually means buy or move on: scanning again leads. A failed one
             leads with telling the ward. Every way stays one tap away. */}
         {valid || !report ? <Button label="Quét mã khác" size={56} icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={onAgain} /> : null}
