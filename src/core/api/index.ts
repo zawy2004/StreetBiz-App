@@ -8,3 +8,5 @@ export * from './commerce-api';
 export * from './finance-api';
 export * from './payout-account-api';
 export * from './tax-api';
+export * from './refund-api';
+export * from './account-email-api';

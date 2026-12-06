@@ -9,6 +9,7 @@ export default function AccountStack() {
       <Stack.Screen name="password" options={{ title: 'Đổi mật khẩu' }} />
       <Stack.Screen name="sessions" options={{ title: 'Thiết bị đang đăng nhập' }} />
       <Stack.Screen name="login-history" options={{ title: 'Hoạt động đăng nhập' }} />
+      <Stack.Screen name="email" options={{ title: 'Email nhận thông báo' }} />
     </Stack>
   );
 }
