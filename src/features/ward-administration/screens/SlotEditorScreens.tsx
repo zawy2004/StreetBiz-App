@@ -13,7 +13,7 @@ import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap, type MapMarker } from '@/components/map/LeafletMap';
+import { GoongMap, type MapMarker } from '@/components/map/GoongMap';
 import { Toggle } from '@/components/native/Toggle';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { DEFAULT_CENTER } from '@/features/sidewalk-slots/map-constants';
@@ -253,7 +253,7 @@ function BatchSlots({ zones, userId, existing }: { zones: WardZone[]; userId: st
     >
       <Stack.Screen options={{ title: 'Rải ô hàng loạt' }} />
       <Group>
-        <LeafletMap center={pins[0] ? [pins[0].latitude, pins[0].longitude] : onRoute[0] ? [onRoute[0].latitude, onRoute[0].longitude] : DEFAULT_CENTER} zoom={18} markers={markers} onMapPress={tap} style={{ height: 300 }} />
+        <GoongMap center={pins[0] ? [pins[0].latitude, pins[0].longitude] : onRoute[0] ? [onRoute[0].latitude, onRoute[0].longitude] : DEFAULT_CENTER} zoom={18} markers={markers} onMapPress={tap} style={{ height: 300 }} />
         <View style={{ padding: 14, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {['Điểm đầu', 'Điểm cuối'].map((label, i) => (
@@ -487,7 +487,7 @@ function StreetFeatures({ zones, userId, features }: { zones: WardZone[]; userId
     >
       <Stack.Screen options={{ title: 'Chướng ngại vật' }} />
       <Group>
-        <LeafletMap
+        <GoongMap
           key={focus ? `${focus.latitude},${focus.longitude}` : 'map'}
           center={center}
           zoom={18}

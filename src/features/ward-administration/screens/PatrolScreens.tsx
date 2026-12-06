@@ -38,6 +38,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, Plate, RoundButton, Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { GeofenceDrift } from '../components/GeofenceDrift';
+import { PatrolHeatmap } from '../components/PatrolHeatmap';
 import { AiSuggestionCard } from '../components/ReviewParts';
 import { ViolationTargetPicker, type PickedTarget } from '../components/ViolationTargetPicker';
 import { daysUntil, parseFineBracket, vnDateOf } from '../violation-utils';
@@ -189,6 +190,8 @@ export function PermitScanScreen() {
           </Pressable>
           <Button label="Kiểm tra" variant="sign" size={56} icon={{ sf: 'checkmark.shield.fill', md: 'verified_user' }} loading={inspect.isPending} disabled={!code.trim() || !online} onPress={() => inspect.mutate(code.trim())} />
           <Button label="Lập biên bản không quét mã" variant="secondary" icon={{ sf: 'square.and.pencil', md: 'edit_document' }} onPress={() => go('/ward/patrol/violations/new')} />
+          {/* 7.5: when and where violations happen, from the ward's own records (no AI). */}
+          <PatrolHeatmap />
           {env.enableAiCompliance ? <GeofenceDrift /> : null}
         </View>
       </ScrollView>

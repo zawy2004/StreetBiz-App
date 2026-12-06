@@ -27,7 +27,7 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { StockTag } from '@/components/status/MockBadge';
 import { commerceApi, errorMessage, type CommerceCart, type MarketplaceMenuItem, type StorefrontDetail } from '@/core/api';
 import { useStartChat } from '@/features/chat/hooks/useChat';
@@ -309,7 +309,7 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
         <Section title="Lấy món tại ô" note="Ô vỉa hè do phường cấp phép">
           <View style={{ marginHorizontal: 20, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
             <View style={{ borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, overflow: 'hidden' }}>
-              <LeafletMap center={[s.latitude, s.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 150 }} />
+              <GoongMap center={[s.latitude, s.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 150 }} />
             </View>
             <View style={{ padding: 16, gap: 6 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

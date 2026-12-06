@@ -15,7 +15,7 @@ import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { StatusPill } from '@/components/status/StatusPill';
 import { errorMessage } from '@/core/api';
@@ -259,7 +259,7 @@ function LocationCheck({ record, onSaved }: { record: WardCase; onSaved: (c: War
   const markers = useMemo(() => (point ? [{ id: 'p', latitude: point.latitude, longitude: point.longitude, label: 'Vị trí đề xuất', fill: colors.cta, ink: colors.white, selected: true }] : []), [point]);
   return (
     <Card padded={false}>
-      <LeafletMap center={point ? [point.latitude, point.longitude] : DEFAULT_CENTER} zoom={17} markers={markers} onMapPress={canSave ? (latitude, longitude) => setPoint({ latitude, longitude }) : undefined} style={{ height: 220 }} />
+      <GoongMap center={point ? [point.latitude, point.longitude] : DEFAULT_CENTER} zoom={17} markers={markers} onMapPress={canSave ? (latitude, longitude) => setPoint({ latitude, longitude }) : undefined} style={{ height: 220 }} />
       <View style={{ padding: 16, gap: 12 }}>
         <Text style={[text.headline, { color: colors.ink }]}>Vị trí đề xuất</Text>
         <Text style={[text.caption, { color: colors.muted }, tabular]}>{point ? `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}` : 'Chưa có tọa độ'}{canSave ? ', chạm bản đồ để chỉnh' : ''}</Text>

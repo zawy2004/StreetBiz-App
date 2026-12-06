@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { ActionMenu, MoreButton } from '@/components/native/ActionMenu';
 import { SegmentedControl } from '@/components/native/SegmentedControl';
 import { StatusHeader } from '@/components/native/StatusHeader';
@@ -520,7 +520,7 @@ function ProfileSection({ d }: { d: WardEnrollmentDetail }) {
         ]}
         footer={
           d.latitude != null && d.longitude != null ? (
-            <LeafletMap
+            <GoongMap
               center={[d.latitude, d.longitude]}
               zoom={17}
               interactive={false}

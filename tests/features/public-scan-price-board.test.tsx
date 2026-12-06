@@ -18,7 +18,7 @@ jest.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
 }));
 jest.mock('@react-native-community/netinfo', () => jest.requireActual('@react-native-community/netinfo/jest/netinfo-mock.js'));
-jest.mock('@/components/map/LeafletMap', () => ({ LeafletMap: () => null }));
+jest.mock('@/components/map/GoongMap', () => ({ GoongMap: () => null }));
 // Where the buyer stands is optional; here the phone says nothing.
 jest.mock('@/features/buyer-discovery/geolocation', () => ({ detectPosition: jest.fn().mockRejectedValue(new Error('no fix')) }));
 jest.mock('@/features/vendor-map/community-api', () => ({
