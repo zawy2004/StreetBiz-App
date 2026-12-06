@@ -14,6 +14,11 @@ export const PURPOSE_LABEL: Record<string, string> = {
 export const PROVIDER_LABEL: Record<string, string> = {
   MOMO: 'MoMo',
   ZALOPAY: 'ZaloPay',
+  PAYOS: 'Chuyển khoản VietQR (payOS)',
+  // A fine paid to the State Treasury and recorded by the ward from the receipt.
+  TREASURY: 'Nộp Kho bạc',
+  CASH: 'Tiền mặt',
+  BANK_TRANSFER: 'Chuyển khoản trực tiếp',
 };
 
 export const SOURCE_LABEL: Record<string, string> = {

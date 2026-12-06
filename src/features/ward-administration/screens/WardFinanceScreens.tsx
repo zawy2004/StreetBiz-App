@@ -21,7 +21,7 @@ import { statusLabel } from '@/core/constants/status-labels';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, Plate } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
-import { violationTypeLabels } from '../ward-api';
+import { violationTypeLabels, wardApi } from '../ward-api';
 import { wardFinanceApi, type OfflineMethod, type WardFeeItem, type WardFinanceContractDetail, type WardPenaltyItem } from '../ward-finance-api';
 
 /** A heading inside a long screen. */
@@ -154,12 +154,14 @@ function Tally({ label, value, wash, ink }: { label: string; value: string; wash
   );
 }
 
-type Target = { kind: 'fee'; item: WardFeeItem; action: 'pay' | 'adjust' | 'waive' } | { kind: 'penalty'; item: WardPenaltyItem; action: 'pay' | 'waive' | 'annul' } | { kind: 'deposit' } | { kind: 'price' };
+type Target = { kind: 'fee'; item: WardFeeItem; action: 'pay' | 'adjust' | 'waive' } | { kind: 'penalty'; item: WardPenaltyItem; action: 'reduce' | 'waive' | 'annul' } | { kind: 'deposit' } | { kind: 'price' };
 
 /**
  * W19 Thu phí một hợp đồng: instalments and penalties with what the ward may do to each — record
- * a payment taken at the office, adjust or waive with a reason — plus the deposit refund and the
- * slot's own price. Every change carries the officer and a reason (BR-46). v5: the contract's fee
+ * a fee taken at the office, adjust or waive with a reason — plus the deposit refund and the
+ * slot's own price. A fine is paid into the State Treasury, never at the ward; only the person who
+ * may impose it (Chủ tịch, Phó Chủ tịch, or a written delegate) reduces or waives it, by a
+ * decision of their own (Điều 77 Luật XLVPHC). Every change carries the officer and a reason (BR-46). v5: the contract's fee
  * book as a pass (slot plate, household, the amount owed in sign figures, how much is paid).
  */
 export function WardFinanceDetailScreen() {
@@ -167,6 +169,8 @@ export function WardFinanceDetailScreen() {
   const id = Number(contractId);
   const detail = useQuery({ queryKey: ['ward', 'finance', 'contract', id], queryFn: () => wardFinanceApi.getContract(id), enabled: Number.isFinite(id) });
   const [target, setTarget] = useState<Target | null>(null);
+  const me = useQuery({ queryKey: ['ward', 'me'], queryFn: wardApi.me, staleTime: 5 * 60 * 1000, retry: false });
+  const canRelieve = Boolean(me.data?.sanctionAuthorityTitle);
   if (detail.isPending) {
     return (
       <Screen>
@@ -286,12 +290,21 @@ export function WardFinanceDetailScreen() {
                     <StatusPill label={st.label} tone={st.tone} />
                   </View>
                   <Text style={[sign.price, tabular, { color: p.status === 'UNPAID' ? colors.onDanger : colors.ink }]}>{formatVnd(p.amount)}</Text>
-                  {p.waiverReason ? <Text style={[text.caption, { color: colors.onMango }]}>Miễn: {p.waiverReason}</Text> : null}
+                  {p.amountBeforeRelief ? <Text style={[text.caption, tabular, { color: colors.onMango }]}>{`Đã giảm từ ${formatVnd(p.amountBeforeRelief)} theo QĐ số ${p.reliefDecisionNumber ?? '—'}`}</Text> : null}
+                  {p.waiverReason ? <Text style={[text.caption, { color: colors.onMango }]}>{`Miễn${p.status === 'WAIVED' && p.reliefDecisionNumber ? ` theo QĐ số ${p.reliefDecisionNumber}` : ''}: ${p.waiverReason}`}</Text> : null}
+                  {p.status === 'UNPAID' && p.paymentDueDate ? <Text style={[text.caption, tabular, { color: colors.ink }]}>Hạn nộp Kho bạc: {formatVietnamDate(p.paymentDueDate)}</Text> : null}
                   {p.status === 'UNPAID' ? (
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <Button label="Thu tại chỗ" variant="sign" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'pay' })} style={{ flex: 1 }} />
-                      <Button label="Miễn phạt" variant="secondary" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'waive' })} style={{ flex: 1 }} />
-                    </View>
+                    <>
+                      <Text style={[text.footnote, { color: colors.muted }]}>Tiền phạt nộp vào Kho bạc Nhà nước, phường không thu. Hộ gửi biên lai ở mục Biên lai nộp phạt; phường kiểm tra rồi đối chiếu bảng kê của Kho bạc.</Text>
+                      {canRelieve ? (
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <Button label="Giảm tiền phạt" variant="secondary" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'reduce' })} style={{ flex: 1 }} />
+                          <Button label="Miễn khoản phạt" variant="secondary" onPress={() => setTarget({ kind: 'penalty', item: p, action: 'waive' })} style={{ flex: 1 }} />
+                        </View>
+                      ) : (
+                        <Text style={[text.caption, { color: colors.muted }]}>Chỉ Chủ tịch, Phó Chủ tịch UBND phường (hoặc người được giao) mới giảm hoặc miễn tiền phạt.</Text>
+                      )}
+                    </>
                   ) : p.status === 'PAID' ? (
                     <Button label="Quyết định đã bị huỷ" variant="secondary" icon={{ sf: 'arrow.uturn.backward', md: 'undo' }} onPress={() => setTarget({ kind: 'penalty', item: p, action: 'annul' })} />
                   ) : null}
@@ -332,17 +345,18 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
+  const [decisionNumber, setDecisionNumber] = useState('');
   // An adjustment starts from the instalment's current amount and due date, as on the web.
   const adjusting = target.kind === 'fee' && target.action === 'adjust' ? target.item : null;
-  const [amount, setAmount] = useState(target.kind === 'deposit' ? String(d.depositPaid) : adjusting ? String(adjusting.amount) : '');
+  const [amount, setAmount] = useState(target.kind === 'deposit' ? String(d.depositPaid) : adjusting ? String(adjusting.amount) : target.kind === 'penalty' && target.action === 'reduce' ? String(target.item.amount) : '');
   const [dueDate, setDueDate] = useState(adjusting ? adjusting.dueDate.slice(0, 10) : '');
   const run = useMutation({
     mutationFn: async () => {
       if (target.kind === 'fee' && target.action === 'pay') return wardFinanceApi.recordOfflinePayment({ target: 'FEE', targetId: target.item.feeItemId, method, reference: reference.trim(), note: note.trim() || null });
-      if (target.kind === 'penalty' && target.action === 'pay') return wardFinanceApi.recordOfflinePayment({ target: 'PENALTY', targetId: target.item.penaltyId, method, reference: reference.trim(), note: note.trim() || null });
+      if (target.kind === 'penalty' && target.action === 'reduce') return wardFinanceApi.reducePenalty(target.item.penaltyId, Number(amount), decisionNumber.trim(), reason.trim());
       if (target.kind === 'fee' && target.action === 'adjust') return wardFinanceApi.adjustFeeItem(target.item.feeItemId, { newAmount: amount ? Number(amount) : null, newDueDate: dueDate || null, reason: reason.trim() });
       if (target.kind === 'fee' && target.action === 'waive') return wardFinanceApi.waiveFeeItem(target.item.feeItemId, reason.trim());
-      if (target.kind === 'penalty' && target.action === 'waive') return wardFinanceApi.waivePenalty(target.item.penaltyId, reason.trim());
+      if (target.kind === 'penalty' && target.action === 'waive') return wardFinanceApi.waivePenalty(target.item.penaltyId, reason.trim(), decisionNumber.trim());
       if (target.kind === 'penalty' && target.action === 'annul') return wardFinanceApi.annulPaidPenalty(target.item.penaltyId, reason.trim());
       if (target.kind === 'deposit') return wardFinanceApi.refundDeposit(d.contractId, { amount: Number(amount), method, reference: reference.trim() || null, deductionReason: Number(amount) < d.depositPaid ? reason.trim() : null });
       return wardFinanceApi.setSlotPrice(d.slotId, amount ? Number(amount) : null, reason.trim());
@@ -355,23 +369,29 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
     },
     onError: (e) => showToast(errorMessage(e), 'error'),
   });
-  const isPay = (target.kind === 'fee' || target.kind === 'penalty') && target.action === 'pay';
+  const isPay = target.kind === 'fee' && target.action === 'pay';
+  const isReduce = target.kind === 'penalty' && target.action === 'reduce';
+  // Relieving a fine is a decision of its own, with its number (Điều 77).
+  const needsDecision = target.kind === 'penalty' && (target.action === 'reduce' || target.action === 'waive');
   const isWaive = (target.kind === 'fee' || target.kind === 'penalty') && target.action === 'waive';
   const isAdjust = target.kind === 'fee' && target.action === 'adjust';
   const isAnnul = target.kind === 'penalty' && target.action === 'annul';
-  const title = isPay ? 'Ghi nhận thu tại chỗ' : isWaive ? 'Miễn khoản này' : isAnnul ? 'Ghi nhận quyết định đã bị huỷ' : isAdjust ? 'Điều chỉnh kỳ phí' : target.kind === 'deposit' ? 'Hoàn tiền cọc' : 'Giá riêng của ô';
+  const title = isPay ? 'Ghi nhận thu tại chỗ' : isReduce ? 'Giảm tiền phạt' : isWaive ? (target.kind === 'penalty' ? 'Miễn khoản phạt này' : 'Miễn khoản này') : isAnnul ? 'Ghi nhận quyết định đã bị huỷ' : isAdjust ? 'Điều chỉnh kỳ phí' : target.kind === 'deposit' ? 'Hoàn tiền cọc' : 'Giá riêng của ô';
   const money = target.kind === 'fee' ? target.item.amount : target.kind === 'penalty' ? target.item.amount : null;
+  const current = target.kind === 'penalty' ? target.item.amount : 0;
   const valid = isPay
     ? reference.trim().length > 0
+    : isReduce
+      ? reason.trim().length > 0 && decisionNumber.trim().length > 0 && Number(amount) > 0 && Number(amount) < current
     : isWaive || isAnnul
-      ? reason.trim().length > 0
+      ? reason.trim().length > 0 && (!needsDecision || decisionNumber.trim().length > 0)
       : isAdjust
         ? reason.trim().length > 0 && (!!amount || !!dueDate)
         : target.kind === 'deposit'
           ? Number(amount) >= 0 && Number(amount) <= d.depositPaid && (Number(amount) === d.depositPaid || reason.trim().length > 0)
           : reason.trim().length > 0;
   const confirm = () =>
-    Alert.alert(title, money != null ? `Số tiền: ${formatVnd(money)}` : 'Xác nhận thao tác này?', [
+    Alert.alert(title, isReduce ? `Từ ${formatVnd(current)} xuống ${formatVnd(Number(amount))}, QĐ số ${decisionNumber.trim()}` : money != null ? `Số tiền: ${formatVnd(money)}` : 'Xác nhận thao tác này?', [
       { text: 'Quay lại', style: 'cancel' },
       { text: 'Xác nhận', onPress: () => run.mutate() },
     ]);
@@ -379,7 +399,7 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
     <View style={{ padding: 16, gap: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, borderWidth: 2, borderColor: colors.sign, boxShadow: shadow.raised }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.signTint, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon sf={isPay ? 'banknote.fill' : isWaive ? 'hand.raised.fill' : isAnnul ? 'arrow.uturn.backward' : isAdjust ? 'slider.horizontal.3' : target.kind === 'deposit' ? 'arrow.uturn.backward' : 'tag.fill'} md={isPay ? 'payments' : isWaive ? 'back_hand' : isAnnul ? 'undo' : isAdjust ? 'tune' : target.kind === 'deposit' ? 'undo' : 'sell'} size={19} color={colors.sign} />
+          <Icon sf={isPay ? 'banknote.fill' : isReduce ? 'arrow.down.circle.fill' : isWaive ? 'hand.raised.fill' : isAnnul ? 'arrow.uturn.backward' : isAdjust ? 'slider.horizontal.3' : target.kind === 'deposit' ? 'arrow.uturn.backward' : 'tag.fill'} md={isPay ? 'payments' : isReduce ? 'arrow_circle_down' : isWaive ? 'back_hand' : isAnnul ? 'undo' : isAdjust ? 'tune' : target.kind === 'deposit' ? 'undo' : 'sell'} size={19} color={colors.sign} />
         </View>
         <Text accessibilityRole="header" style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 17, color: colors.ink }}>{title}</Text>
       </View>
@@ -404,8 +424,20 @@ function ActionForm({ detail: d, target, onDone }: { detail: WardFinanceContract
           <TextField label="Mã giao dịch" optional value={reference} onChangeText={setReference} />
         </>
       ) : null}
+      {isReduce ? <TextField label="Số tiền phạt sau khi giảm" value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" hint={`Hiện tại ${formatVnd(current)}. Phải nhỏ hơn số hiện tại.${Number(amount) ? ` Mới: ${formatVnd(Number(amount))}.` : ''}`} /> : null}
+      {needsDecision ? (
+        <TextField
+          label={isReduce ? 'Số quyết định giảm tiền phạt' : 'Số quyết định miễn tiền phạt'}
+          value={decisionNumber}
+          onChangeText={setDecisionNumber}
+          maxLength={50}
+          autoCapitalize="characters"
+          hint={isReduce ? undefined : 'Miễn tiền phạt bằng quyết định của người đã ra quyết định xử phạt.'}
+        />
+      ) : null}
       {target.kind === 'price' ? <TextField label={`Giá riêng (/${d.rentalMode === 'STANDARD' ? 'tháng' : 'ngày'})`} optional value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" hint="Để trống để dùng lại giá tuyến" /> : null}
-      {!isPay ? <TextField label={target.kind === 'deposit' ? 'Lý do trừ cọc (nếu hoàn thiếu)' : isAnnul ? 'Lý do huỷ quyết định' : 'Lý do'} value={reason} onChangeText={setReason} multiline maxLength={500} /> : null}
+      {!isPay ? <TextField label={target.kind === 'deposit' ? 'Lý do trừ cọc (nếu hoàn thiếu)' : isAnnul ? 'Lý do huỷ quyết định' : isReduce ? 'Lý do giảm' : isWaive ? 'Lý do miễn' : 'Lý do'} value={reason} onChangeText={setReason} multiline maxLength={500} /> : null}
+      {isReduce ? <Banner tone="neutral">Hộ kinh doanh được thông báo số tiền mới và nộp số đó vào Kho bạc. Không giảm được khi đang có biên lai chờ kiểm tra.</Banner> : null}
       {isAnnul ? (
         <Banner tone="neutral">Khoản phạt chuyển sang Đã huỷ. Số tiền hộ đã nộp do Kho bạc hoàn trả, StreetBiz không giữ tiền này; khi Kho bạc đã hoàn, ghi nhận ở Báo cáo thu → Cần hoàn tiền.</Banner>
       ) : null}
@@ -505,6 +537,9 @@ export function PenaltyReceiptsScreen() {
                   <Text style={[text.footnote, tabular, { color: colors.ink }]}>Nộp ngày {formatVietnamDate(r.paidOn)}</Text>
                   {r.reference ? <Text style={[text.footnote, { color: colors.ink }]}>Số chứng từ: {r.reference}</Text> : null}
                   <Text style={[text.caption, tabular, { color: colors.muted }]}>Gửi lúc {formatVietnamDateTime(r.submittedAt)}</Text>
+                  {row.dueDate ? <Text style={[text.caption, tabular, { color: colors.muted }]}>Hạn nộp {formatVietnamDate(row.dueDate)}</Text> : null}
+                  {row.daysLate ? <Text style={[text.caption, tabular, { color: colors.onMango }]}>{`Nộp chậm ${row.daysLate} ngày${row.lateAmount ? `, tiền chậm nộp ${formatVnd(row.lateAmount)}` : ''}`}</Text> : null}
+                  {r.treasuryCheckedAt ? <Text style={[text.caption, tabular, { color: colors.onLeaf }]}>Có trong bảng kê Kho bạc {formatVietnamDate(r.treasuryCheckedAt)}</Text> : null}
                 </View>
               </View>
               {r.note ? <Text style={[text.footnote, { color: colors.ink }]}>Hộ ghi: {r.note}</Text> : null}

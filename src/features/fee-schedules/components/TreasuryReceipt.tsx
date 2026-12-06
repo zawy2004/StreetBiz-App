@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { Button } from '@/components/common/Button';
+import { CopyButton } from '@/components/common/CopyButton';
 import { Icon } from '@/components/common/Icon';
 import { ProtectedFileTile } from '@/components/common/ProtectedFile';
 import { Banner } from '@/components/feedback/Banner';
@@ -10,7 +11,7 @@ import { DateField } from '@/components/forms/DateField';
 import { useFilePicker } from '@/components/forms/FileSourceSheet';
 import { TextField } from '@/components/forms/TextField';
 import { StatusPill } from '@/components/status/StatusPill';
-import { errorMessage, type PenaltyReceiptDto, type SubmitPenaltyReceiptBody } from '@/core/api';
+import { errorMessage, type PenaltyReceiptDto, type SubmitPenaltyReceiptBody, type TreasuryAccountDto } from '@/core/api';
 import type { PickedFile } from '@/core/api/upload';
 import { vendorRegistrationApi } from '@/core/api/vendor-registration-api';
 import { colors, fonts, radius, shadow, tabular, text } from '@/theme';
@@ -35,8 +36,12 @@ const localDay = (day: string) => {
 
 const card = { padding: 16, gap: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card } as const;
 
-/** "Cách nộp": the Treasury instructions from the server, in order. */
-export function TreasuryGuide({ instructions }: { instructions: string[] }) {
+/**
+ * "Cách nộp": the Treasury account the ward's decision names and the transfer description that
+ * tells the Treasury which decision the money is for (each with a copy button), then the
+ * instructions from the server, in order.
+ */
+export function TreasuryGuide({ instructions, account, transferContent }: { instructions: string[]; account?: TreasuryAccountDto | null; transferContent?: string }) {
   return (
     <View style={card}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -45,6 +50,14 @@ export function TreasuryGuide({ instructions }: { instructions: string[] }) {
           Nộp tiền phạt vào Kho bạc
         </Text>
       </View>
+      {account?.accountNumber ? (
+        <View style={{ gap: 8, padding: 12, borderRadius: radius.control, backgroundColor: colors.sunken }}>
+          <CopyLine label="Số tài khoản Kho bạc" value={account.accountNumber} what="số tài khoản" mono />
+          {account.accountName ? <CopyLine label="Đơn vị nhận" value={account.accountName} /> : null}
+          {account.bankName ? <CopyLine label="Ngân hàng" value={account.bankName} /> : null}
+          {transferContent ? <CopyLine label="Nội dung nộp" value={transferContent} what="nội dung nộp" mono /> : null}
+        </View>
+      ) : null}
       {instructions.map((line, index) => (
         <View key={line} style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: colors.brandTint, alignItems: 'center', justifyContent: 'center' }}>
@@ -53,6 +66,18 @@ export function TreasuryGuide({ instructions }: { instructions: string[] }) {
           <Text style={[text.callout, { flex: 1, paddingTop: 4, color: colors.ink }]}>{line}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+function CopyLine({ label, value, what, mono }: { label: string; value: string; what?: string; mono?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={[text.caption, { color: colors.muted }]}>{label}</Text>
+        <Text selectable style={[mono ? { fontFamily: fonts.code, fontSize: 16.5 } : text.subhead, tabular, { color: colors.ink }]}>{value}</Text>
+      </View>
+      {what ? <CopyButton value={value} what={what} /> : null}
     </View>
   );
 }
