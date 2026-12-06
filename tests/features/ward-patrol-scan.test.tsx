@@ -69,7 +69,8 @@ describe("officer's patrol scanner reads the printed price-board link (WARD-11)"
         <PermitScanScreen />
       </QueryClientProvider>,
     );
-    await fireEvent.changeText(screen.getByLabelText('Hoặc nhập mã in trên giấy phép'), pasted);
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhập mã' }));
+    await fireEvent.changeText(screen.getByLabelText('Mã in trên giấy phép'), pasted);
     await fireEvent.press(screen.getByText('Kiểm tra'));
 
     await waitFor(() => expect(api.inspectPermit).toHaveBeenCalled());
