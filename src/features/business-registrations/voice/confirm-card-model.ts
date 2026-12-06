@@ -219,9 +219,9 @@ export function buildCardGroups(input: {
         ? [
             {
               key: 'license',
-              label: 'Giấy phép kinh doanh',
-              value: has(EVIDENCE_TYPE.businessLicense) ? 'Đã chụp' : null,
-              required: true,
+              label: 'Giấy phép kinh doanh (ngành có điều kiện)',
+              value: has(EVIDENCE_TYPE.businessLicense) ? 'Đã chụp' : 'Không có',
+              required: false,
             },
           ]
         : []),

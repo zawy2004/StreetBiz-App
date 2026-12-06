@@ -54,9 +54,16 @@ export const EVIDENCE_TYPE = {
   identityDocumentBack: 'IDENTITY_DOCUMENT_BACK',
   /** Ảnh chân dung, để đối chiếu với ảnh in trên CCCD. */
   portraitSelfie: 'PORTRAIT_SELFIE',
+  /** Giấy phép con của ngành nghề kinh doanh có điều kiện — không bắt buộc. */
   businessLicense: 'BUSINESS_LICENSE',
   addressProof: 'ADDRESS_PROOF',
   other: 'OTHER',
+  /** Bản sao giấy tờ pháp lý của một thành viên hộ gia đình — mỗi thành viên một tệp. */
+  householdMemberId: 'HOUSEHOLD_MEMBER_ID',
+  /** Bản sao biên bản họp thành viên hộ gia đình về việc thành lập hộ kinh doanh. */
+  householdMeetingMinutes: 'HOUSEHOLD_MEETING_MINUTES',
+  /** Bản sao văn bản ủy quyền cho một thành viên làm chủ hộ kinh doanh. */
+  householdAuthorization: 'HOUSEHOLD_AUTHORIZATION',
 } as const;
 
 export type ApiEvidenceType = (typeof EVIDENCE_TYPE)[keyof typeof EVIDENCE_TYPE];

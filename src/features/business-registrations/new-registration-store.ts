@@ -17,6 +17,11 @@ import {
 /** One picked document, held locally until it is uploaded and attached (REG-02). */
 export type DraftEvidence = {
   evidenceType: ApiEvidenceType;
+  /**
+   * Which document tile holds the file. Defaults to the evidence type (one file per type); a
+   * household member's ID uses `memberIdSlot(index)`, one per member.
+   */
+  slot?: string;
   /** Object URL used for the preview only. */
   uri: string;
   label: string;
@@ -91,9 +96,11 @@ type Draft = {
 
 type NewRegistrationState = Draft & {
   setField: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
+  /** Puts a file in its slot (`evidenceSlot`), replacing what was there. */
   addEvidence: (file: DraftEvidence) => void;
-  removeEvidence: (evidenceType: ApiEvidenceType) => void;
-  patchEvidence: (evidenceType: ApiEvidenceType, patch: Partial<DraftEvidence>) => void;
+  /** Takes the file out of a slot; for a one-per-type document the slot is its evidence type. */
+  removeEvidence: (slot: string) => void;
+  patchEvidence: (slot: string, patch: Partial<DraftEvidence>) => void;
   addHouseholdMember: () => void;
   updateHouseholdMember: (index: number, patch: Partial<DraftHouseholdMember>) => void;
   removeHouseholdMember: (index: number) => void;
@@ -132,18 +139,26 @@ const initial: Draft = {
 };
 
 /**
- * Evidence the user is asked for, by vendor type (MSG14).
+ * Evidence a registration must carry before it is filed (MSG14, BR-07) — mirrors
+ * `EvidenceTypes.RequiredFor` on the server.
  *
- * Both sides of the CCCD are required because the Mẫu số 01 fields are split across them:
- * the front carries số/họ tên/ngày sinh/giới tính/quốc tịch/địa chỉ, the back carries dân tộc,
- * ngày cấp and nơi cấp. The portrait is offered (step 3) but not required — a face match is
- * useful evidence for the reviewing officer, yet failing a third-party AI call must never be
- * what blocks a citizen from filing their registration.
+ * Both sides of the owner's CCCD, for every vendor type: the Mẫu số 01 fields are split across
+ * them (the front carries số/họ tên/ngày sinh/giới tính/quốc tịch/địa chỉ, the back dân tộc,
+ * ngày cấp and nơi cấp). When household members register the business together, also each
+ * member's ID, the members' meeting minutes and the authorisation of the household head. No
+ * business licence: the household business certificate is what this procedure issues. The
+ * portrait is offered but not required — failing a third-party AI call must never be what
+ * blocks a citizen from filing their registration.
  */
-export function requiredEvidence(vendorType: ApiVendorType): ApiEvidenceType[] {
+export function requiredEvidence(householdMemberCount: number): ApiEvidenceType[] {
   const identity = [EVIDENCE_TYPE.identityDocument, EVIDENCE_TYPE.identityDocumentBack];
-  return vendorType === VENDOR_TYPE.fixedStorefront
-    ? [...identity, EVIDENCE_TYPE.businessLicense]
+  return householdMemberCount > 0
+    ? [
+        ...identity,
+        EVIDENCE_TYPE.householdMemberId,
+        EVIDENCE_TYPE.householdMeetingMinutes,
+        EVIDENCE_TYPE.householdAuthorization,
+      ]
     : identity;
 }
 
@@ -151,10 +166,54 @@ export const EVIDENCE_LABELS: Record<ApiEvidenceType, string> = {
   IDENTITY_DOCUMENT: 'CCCD mặt trước',
   IDENTITY_DOCUMENT_BACK: 'CCCD mặt sau',
   PORTRAIT_SELFIE: 'Ảnh chân dung',
-  BUSINESS_LICENSE: 'Giấy phép kinh doanh',
+  BUSINESS_LICENSE: 'Giấy phép kinh doanh (ngành có điều kiện)',
   ADDRESS_PROOF: 'Giấy tờ địa chỉ',
   OTHER: 'Giấy tờ khác',
+  HOUSEHOLD_MEMBER_ID: 'Giấy tờ pháp lý của thành viên hộ gia đình',
+  HOUSEHOLD_MEETING_MINUTES: 'Biên bản họp thành viên hộ gia đình',
+  HOUSEHOLD_AUTHORIZATION: 'Văn bản ủy quyền làm chủ hộ kinh doanh',
 };
+
+/** The slot a picked file sits in (see `DraftEvidence.slot`). */
+export const evidenceSlot = (e: Pick<DraftEvidence, 'evidenceType' | 'slot'>): string =>
+  e.slot ?? e.evidenceType;
+
+/** Slot of the ID copy of the household member at `index` in `householdMembers`. */
+export const memberIdSlot = (index: number): string =>
+  `${EVIDENCE_TYPE.householdMemberId}:${index}`;
+
+/** One document tile of the documents step. */
+export type EvidenceSlot = { slot: string; type: ApiEvidenceType; label: string };
+
+/** Indexes of the household members who will be filed (the submit step drops nameless rows). */
+export function registeringMemberIndexes(members: DraftHouseholdMember[]): number[] {
+  return members.flatMap((m, index) => (m.fullName.trim() ? [index] : []));
+}
+
+/**
+ * The document tiles the filing needs: the owner's CCCD, then — when household members
+ * register together — one ID per member, the meeting minutes and the authorisation.
+ */
+export function requiredSlots(members: DraftHouseholdMember[]): EvidenceSlot[] {
+  const registering = registeringMemberIndexes(members);
+  const one = (type: ApiEvidenceType): EvidenceSlot => ({
+    slot: type,
+    type,
+    label: EVIDENCE_LABELS[type],
+  });
+  const slots = [one(EVIDENCE_TYPE.identityDocument), one(EVIDENCE_TYPE.identityDocumentBack)];
+  if (registering.length === 0) return slots;
+  return [
+    ...slots,
+    ...registering.map((index) => ({
+      slot: memberIdSlot(index),
+      type: EVIDENCE_TYPE.householdMemberId,
+      label: `CCCD/hộ chiếu của ${members[index]!.fullName.trim()}`,
+    })),
+    one(EVIDENCE_TYPE.householdMeetingMinutes),
+    one(EVIDENCE_TYPE.householdAuthorization),
+  ];
+}
 
 /**
  * Parses an optional decimal coordinate as the user types.
@@ -214,18 +273,19 @@ export const useNewRegistrationStore = create<NewRegistrationState>((set, get) =
   ...initial,
   setField: (key, value) => set({ [key]: value } as Partial<Draft>),
   addEvidence: (file) => {
-    revoke(get().evidence.filter((e) => e.evidenceType === file.evidenceType));
+    const slot = evidenceSlot(file);
+    revoke(get().evidence.filter((e) => evidenceSlot(e) === slot));
     set((s) => ({
-      evidence: [...s.evidence.filter((e) => e.evidenceType !== file.evidenceType), file],
+      evidence: [...s.evidence.filter((e) => evidenceSlot(e) !== slot), file],
     }));
   },
-  removeEvidence: (evidenceType) => {
-    revoke(get().evidence.filter((e) => e.evidenceType === evidenceType));
-    set((s) => ({ evidence: s.evidence.filter((e) => e.evidenceType !== evidenceType) }));
+  removeEvidence: (slot) => {
+    revoke(get().evidence.filter((e) => evidenceSlot(e) === slot));
+    set((s) => ({ evidence: s.evidence.filter((e) => evidenceSlot(e) !== slot) }));
   },
-  patchEvidence: (evidenceType, patch) =>
+  patchEvidence: (slot, patch) =>
     set((s) => ({
-      evidence: s.evidence.map((e) => (e.evidenceType === evidenceType ? { ...e, ...patch } : e)),
+      evidence: s.evidence.map((e) => (evidenceSlot(e) === slot ? { ...e, ...patch } : e)),
     })),
   addHouseholdMember: () =>
     set((s) => ({ householdMembers: [...s.householdMembers, { ...emptyHouseholdMember }] })),
@@ -233,8 +293,21 @@ export const useNewRegistrationStore = create<NewRegistrationState>((set, get) =
     set((s) => ({
       householdMembers: s.householdMembers.map((m, i) => (i === index ? { ...m, ...patch } : m)),
     })),
-  removeHouseholdMember: (index) =>
-    set((s) => ({ householdMembers: s.householdMembers.filter((_, i) => i !== index) })),
+  removeHouseholdMember: (index) => {
+    // The member's ID copy leaves with them; later members' copies move up one slot.
+    revoke(get().evidence.filter((e) => evidenceSlot(e) === memberIdSlot(index)));
+    set((s) => ({
+      householdMembers: s.householdMembers.filter((_, i) => i !== index),
+      evidence: s.evidence
+        .filter((e) => evidenceSlot(e) !== memberIdSlot(index))
+        .map((e) => {
+          const at = e.slot?.startsWith(`${EVIDENCE_TYPE.householdMemberId}:`)
+            ? Number(e.slot.split(':')[1])
+            : -1;
+          return at > index ? { ...e, slot: memberIdSlot(at - 1) } : e;
+        }),
+    }));
+  },
   loadForEdit: (draft) => {
     revoke(get().evidence);
     set({ ...initial, ...draft });

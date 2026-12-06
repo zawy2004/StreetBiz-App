@@ -744,7 +744,10 @@ export const evidenceLabels: Record<string, string> = {
   IDENTITY_DOCUMENT: 'CCCD gắn chip',
   IDENTITY_DOCUMENT_BACK: 'CCCD mặt sau',
   PORTRAIT_SELFIE: 'Ảnh chân dung',
-  BUSINESS_LICENSE: 'Giấy phép kinh doanh',
+  BUSINESS_LICENSE: 'Giấy phép kinh doanh (ngành có điều kiện)',
   ADDRESS_PROOF: 'Giấy tờ địa chỉ',
   OTHER: 'Giấy tờ khác',
+  HOUSEHOLD_MEMBER_ID: 'Giấy tờ pháp lý của thành viên hộ gia đình',
+  HOUSEHOLD_MEETING_MINUTES: 'Biên bản họp thành viên hộ gia đình',
+  HOUSEHOLD_AUTHORIZATION: 'Văn bản ủy quyền làm chủ hộ kinh doanh',
 };
