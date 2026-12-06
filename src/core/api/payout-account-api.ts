@@ -26,6 +26,20 @@ export type PayoutAccountDto = {
   lastError: string | null;
   connectedAt: string | null;
   updatedAt: string | null;
+  /** A ward's proposed new account, waiting for the Chairman / Vice-Chairman to approve it. */
+  pendingChange?: PendingPayoutChangeDto | null;
+};
+
+/** The ward's receiving account is changed with four eyes: officers propose, an approver decides. */
+export type PendingPayoutChangeDto = {
+  requestId: number;
+  bankName: string | null;
+  accountNumberMasked: string | null;
+  accountName: string | null;
+  requestedByName: string | null;
+  requestedAt: string;
+  /** True for an officer with sanction authority who is not the one who proposed it. */
+  canDecide: boolean;
 };
 
 export type ConnectPayoutAccountBody = {
@@ -47,5 +61,9 @@ function client(base: string) {
 }
 
 export const vendorPayoutApi = client('/vendor/payout-account');
-export const wardPayoutApi = client('/ward/payout-account');
+export const wardPayoutApi = {
+  ...client('/ward/payout-account'),
+  approveChange: (requestId: number) => apiPost<PayoutAccountDto>(`/ward/payout-account/requests/${requestId}/approve`),
+  rejectChange: (requestId: number, reason: string) => apiPost<PayoutAccountDto>(`/ward/payout-account/requests/${requestId}/reject`, { reason }),
+};
 export type PayoutAccountApi = ReturnType<typeof client>;
