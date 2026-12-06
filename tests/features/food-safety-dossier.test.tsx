@@ -15,6 +15,7 @@ import { missingEvidence, REQUIRED_EVIDENCE } from '@/features/food-safety/view'
 
 // The ATTP application asks for the dossier of Điều 36 NĐ 15/2018/NĐ-CP (sửa bởi NĐ 155/2018).
 const mockPick = jest.fn();
+const mockShare = jest.fn();
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), navigate: jest.fn(), setParams: jest.fn(), canGoBack: () => true },
   Stack: { Screen: () => null },
@@ -23,7 +24,10 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@react-native-community/netinfo', () => jest.requireActual('@react-native-community/netinfo/jest/netinfo-mock.js'));
 jest.mock('@/components/forms/FileSourceSheet', () => ({ useFilePicker: () => ({ pick: mockPick, sheet: null }) }));
-jest.mock('@/components/common/ProtectedFile', () => ({ ProtectedFileTile: () => null }));
+jest.mock('@/components/common/ProtectedFile', () => ({
+  ProtectedFileTile: () => null,
+  shareProtectedFile: (...args: unknown[]) => mockShare(...args),
+}));
 
 const dish: SellerMenuItem = {
   menuItemId: 3,
@@ -81,6 +85,30 @@ describe('ATTP dossier rules', () => {
 });
 
 describe('ATTP application screen', () => {
+  it('explains how to attach and opens the application form prefilled for the picked dish', async () => {
+    mockShare.mockResolvedValue(undefined);
+    await renderWith(<FoodSafetyApplyScreen />);
+
+    expect(await screen.findByLabelText('Cách đính kèm giấy tờ', {}, { timeout: 15000 })).toBeTruthy();
+    expect(screen.getByText(/1\. Chọn loại giấy tờ/)).toBeTruthy();
+
+    await fireEvent.press(await screen.findByRole('checkbox', { name: /Xôi gà/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Tải mẫu đơn (PDF)' }));
+    await waitFor(() =>
+      expect(mockShare).toHaveBeenCalledWith(
+        '/vendor/food-safety/application-form?storefrontId=1&format=pdf&menuItemIds=3',
+        'DonDeNghiATTP_1.pdf',
+        'application/pdf',
+      ),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Tải mẫu đơn (Word)' }));
+    await waitFor(() => expect(mockShare).toHaveBeenLastCalledWith(
+      '/vendor/food-safety/application-form?storefrontId=1&format=docx&menuItemIds=3',
+      'DonDeNghiATTP_1.docx',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ));
+  });
+
   it('walks the vendor through the dossier and will not send it short of a document', async () => {
     const submit = jest.spyOn(foodSafetyApi, 'submit').mockResolvedValue({ applicationId: 9 } as FoodSafetyApplication);
     await renderWith(<FoodSafetyApplyScreen />);

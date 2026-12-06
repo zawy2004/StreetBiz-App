@@ -103,6 +103,13 @@ export const foodSafetyApi = {
   resubmit: (id: number, input: FoodSafetySubmitInput) =>
     apiPut<FoodSafetyApplication>(`/vendor/food-safety/${id}`, input),
   withdraw: (id: number) => apiPost<FoodSafetyApplication>(`/vendor/food-safety/${id}/withdraw`),
+  /**
+   * Path of the đơn đề nghị (Mẫu số 01, Phụ lục I NĐ 155/2018/NĐ-CP) prefilled for the stall and the
+   * picked dishes (all dishes needing a certificate when none are picked); opened with the token.
+   */
+  applicationFormPath: (storefrontId: number, menuItemIds: number[], format: 'pdf' | 'docx') =>
+    `/vendor/food-safety/application-form?storefrontId=${storefrontId}&format=${format}` +
+    menuItemIds.map((id) => `&menuItemIds=${id}`).join(''),
 
   wardList: (status?: FoodSafetyStatus) =>
     apiGet<FoodSafetyApplication[]>(`/ward/food-safety${status ? `?status=${status}` : ''}`),
