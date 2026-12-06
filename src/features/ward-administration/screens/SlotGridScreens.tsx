@@ -32,6 +32,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDateTime } from '@/utils/format';
+import { SlotTenancyCard } from '../components/SlotTenancyCard';
 import { businessCategoryLabels, slotStatusLabels, wardConfigApi, type PlacementCheck, type WardSlot } from '../ward-config-api';
 
 type Bucket = 'all' | 'AVAILABLE' | 'BUSY' | 'ACTIVE' | 'SUSPENDED';
@@ -755,6 +756,7 @@ export function SlotEditScreen() {
     >
       <Stack.Screen options={{ title: `Ô ${slot.slotCode}` }} />
       <SlotHero slot={slot} />
+      <SlotTenancyCard slot={slot} />
       {readOnly ? (
         <Banner tone="neutral">Ô do hộ kinh doanh đề xuất, được xử lý ở luồng duyệt đề xuất và không sửa tại đây.</Banner>
       ) : (
