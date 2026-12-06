@@ -18,7 +18,7 @@ import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { errorMessage } from '@/core/api';
 import { detectPosition } from '@/features/buyer-discovery/geolocation';
 import { directionsUrl } from '@/features/buyer-discovery/discovery-format';
@@ -396,7 +396,7 @@ export function VendorProfileScreen() {
 
       <View style={{ borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
         <View style={{ borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, overflow: 'hidden' }}>
-          <LeafletMap center={[v.latitude, v.longitude]} zoom={18} interactive={false} markers={[{ id: 'v', latitude: v.latitude, longitude: v.longitude, label: `Ô ${v.slotCode}`, fill: colors.cta, ink: colors.white }]} style={{ height: 150 }} />
+          <GoongMap center={[v.latitude, v.longitude]} zoom={18} interactive={false} markers={[{ id: 'v', latitude: v.latitude, longitude: v.longitude, label: `Ô ${v.slotCode}`, fill: colors.cta, ink: colors.white }]} style={{ height: 150 }} />
         </View>
         <Pressable onPress={() => void Linking.openURL(directionsUrl(v.latitude, v.longitude))} accessibilityRole="link" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card, backgroundColor: pressed ? colors.pressed : colors.card })}>
           <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>

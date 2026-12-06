@@ -19,7 +19,7 @@ import { showToast } from '@/components/feedback/Toast';
 import { useFilePicker } from '@/components/forms/FileSourceSheet';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap, type LeafletMapHandle, type MapLayer, type MapMarker } from '@/components/map/LeafletMap';
+import { GoongMap, type GoongMapHandle, type MapLayer, type MapMarker } from '@/components/map/GoongMap';
 import { MapAddressSearch, MapGpsButton, MapLayerSwitch, MapLegend, type LegendItem } from '@/components/map/MapTools';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { Toggle } from '@/components/native/Toggle';
@@ -100,7 +100,7 @@ export function SlotBoardScreen() {
     ],
     [shown, features],
   );
-  const map = useRef<LeafletMapHandle>(null);
+  const map = useRef<GoongMapHandle>(null);
   const [layer, setLayer] = useState<MapLayer>('street');
   const [me, setMe] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locating, setLocating] = useState(false);
@@ -216,7 +216,7 @@ export function SlotBoardScreen() {
             <Segments<'LIST' | 'MAP'> value={view} onChange={setView} options={[{ key: 'LIST', label: 'Dải phố' }, { key: 'MAP', label: 'Bản đồ' }]} />
           </View>
           <View style={{ flex: 1 }}>
-            <LeafletMap
+            <GoongMap
               ref={map}
               center={DEFAULT_CENTER}
               zoom={16}
@@ -526,7 +526,7 @@ function SlotForm({ form, setForm, canMove, ignoreSlotId, check, setCheck }: { f
     <>
       <Heading title="Vị trí trên vỉa hè" note={canMove ? 'Chạm bản đồ để đặt ô, rồi kiểm tra với máy chủ.' : 'Ô đang có hợp đồng, không dời được.'} />
       <Group>
-        <LeafletMap center={[form.latitude, form.longitude]} zoom={18} markers={markers} onMapPress={canMove ? (latitude, longitude) => { setForm({ ...form, latitude, longitude }); setCheck(null); } : undefined} style={{ height: 240 }} />
+        <GoongMap center={[form.latitude, form.longitude]} zoom={18} markers={markers} onMapPress={canMove ? (latitude, longitude) => { setForm({ ...form, latitude, longitude }); setCheck(null); } : undefined} style={{ height: 240 }} />
         <View style={{ padding: 14, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Icon sf="mappin.and.ellipse" md="location_on" size={16} color={colors.primary} />

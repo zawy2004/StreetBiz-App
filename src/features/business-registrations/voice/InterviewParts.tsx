@@ -7,7 +7,7 @@ import { Button } from '@/components/common/Button';
 import { Icon } from '@/components/common/Icon';
 import { DateField } from '@/components/forms/DateField';
 import { TextField } from '@/components/forms/TextField';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { formatVnd } from '@/utils/format';
 import { formatHours, formatStartDate, isConfirmed, searchWardChoices } from './interview-state';
@@ -341,7 +341,7 @@ function PinConfirm(props: InterviewProps) {
 
   return (
     <View style={{ gap: 12 }}>
-      <LeafletMap
+      <GoongMap
         center={pin ? [pin.latitude, pin.longitude] : [16.0607, 108.2155]}
         zoom={pin ? 18 : 15}
         markers={pin ? [{ id: 'spot', latitude: pin.latitude, longitude: pin.longitude, label: 'Chỗ bán', fill: colors.cta, ink: colors.white, selected: true }] : []}

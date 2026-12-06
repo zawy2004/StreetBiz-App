@@ -14,7 +14,7 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { apiAssetUrl } from '@/core/api/asset-url';
 import { sideApi, SideApiError, type FeeQuoteLine, type SidewalkSlot, type SidewalkZone } from '@/core/api/side-api';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
@@ -473,7 +473,7 @@ function PlaceCard({ slot }: { slot: SidewalkSlot }) {
     <View style={{ gap: 14 }}>
       <Heading>Vị trí</Heading>
       <Card padded={false}>
-        <LeafletMap center={[slot.latitude, slot.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 160 }} />
+        <GoongMap center={[slot.latitude, slot.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 160 }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[text.subhead, { color: colors.ink }]}>{slot.zoneName}</Text>

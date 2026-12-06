@@ -16,7 +16,7 @@ import { showToast } from '@/components/feedback/Toast';
 import { useFilePicker } from '@/components/forms/FileSourceSheet';
 import { TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap, type LeafletMapHandle } from '@/components/map/LeafletMap';
+import { GoongMap, type GoongMapHandle } from '@/components/map/GoongMap';
 import { errorMessage } from '@/core/api';
 import { sideApi } from '@/core/api/side-api';
 import type { PickedFile } from '@/core/api/upload';
@@ -92,7 +92,7 @@ export function SlotProposalScreen() {
   const [locating, setLocating] = useState(false);
   const [errors, setErrors] = useState<{ position?: string; zone?: string; photo?: string; size?: string; form?: string }>({});
   const picker = useFilePicker();
-  const map = useRef<LeafletMapHandle>(null);
+  const map = useRef<GoongMapHandle>(null);
 
   // Display only: the route whose slots sit nearest the stake, offered as the likely one.
   const nearestZoneId = useMemo(() => {
@@ -197,7 +197,7 @@ export function SlotProposalScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: 'Đề xuất ô mới' }} />
       <View>
-        <LeafletMap
+        <GoongMap
           ref={map}
           center={DEFAULT_CENTER}
           zoom={16}
