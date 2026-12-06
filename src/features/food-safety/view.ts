@@ -169,13 +169,22 @@ export function matchesQuickFilter(application: FoodSafetyApplication, text: str
     .some((hay) => hay.includes(needle));
 }
 
-/** The four documents the ward usually wants (the fifth type is "other"). */
-export const RECOMMENDED_EVIDENCE: FoodSafetyEvidenceType[] = [
-  'CERTIFICATE',
+/**
+ * Hồ sơ cấp Giấy chứng nhận cơ sở đủ điều kiện ATTP (Điều 36 NĐ 15/2018/NĐ-CP, sửa bởi
+ * NĐ 155/2018/NĐ-CP). The server refuses a file, and the ward cannot forward one, without all five.
+ */
+export const REQUIRED_EVIDENCE: FoodSafetyEvidenceType[] = [
+  'APPLICATION_FORM',
+  'BUSINESS_REGISTRATION',
+  'PREMISES_DESCRIPTION',
   'HEALTH_CHECK',
   'TRAINING',
-  'PREMISES_PHOTO',
 ];
+
+/** Required documents none of `types` covers, in the decree's order. */
+export function missingEvidence(types: FoodSafetyEvidenceType[]): FoodSafetyEvidenceType[] {
+  return REQUIRED_EVIDENCE.filter((type) => !types.includes(type));
+}
 
 export type MilestoneState = 'done' | 'current' | 'failed' | 'stopped' | 'todo';
 export type Milestone = { key: string; label: string; date: string | null; state: MilestoneState };
