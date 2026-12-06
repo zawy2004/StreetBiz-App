@@ -1,5 +1,5 @@
 import { EVIDENCE_TYPE, vendorRegistrationApi, type ApiRegistration, type RegistrationPayload } from '@/core/api';
-import { parseVndAmount, useNewRegistrationStore } from './new-registration-store';
+import { evidenceSlot, parseVndAmount, useNewRegistrationStore } from './new-registration-store';
 
 /**
  * REG-01/02/04 submission against StreetBiz-BE, in four resumable steps:
@@ -19,7 +19,7 @@ export async function submitRegistrationDraft(): Promise<ApiRegistration> {
   for (const item of store().evidence) {
     if (item.uploadedUrl || !item.file) continue;
     const uploaded = await vendorRegistrationApi.uploadEvidenceFile(item.file);
-    store().patchEvidence(item.evidenceType, { uploadedUrl: uploaded.fileUrl });
+    store().patchEvidence(evidenceSlot(item), { uploadedUrl: uploaded.fileUrl });
   }
 
   const draft = store();
@@ -82,7 +82,7 @@ export async function submitRegistrationDraft(): Promise<ApiRegistration> {
       // never inferred from other checkboxes.
       biometricConsent: item.evidenceType === EVIDENCE_TYPE.identityDocument && draft.biometricConsent,
     });
-    store().patchEvidence(item.evidenceType, { attached: true });
+    store().patchEvidence(evidenceSlot(item), { attached: true });
   }
 
   // 4. A new registration (or an edited draft) is still a DRAFT here: file it, so it reaches

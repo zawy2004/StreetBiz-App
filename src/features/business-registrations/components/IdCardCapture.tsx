@@ -7,10 +7,11 @@ import { Button } from '@/components/common/Button';
 import { Icon } from '@/components/common/Icon';
 import { showToast } from '@/components/feedback/Toast';
 import { AiTag, aiPanel } from '@/components/status/AiTag';
-import { ApiError, errorMessage, EVIDENCE_TYPE, vendorKycApi, type KycFaceMatchResult, type KycIdCardExtraction } from '@/core/api';
+import { ApiError, errorMessage, EVIDENCE_TYPE, vendorKycApi, type KycIdCardExtraction, type KycLivenessResult } from '@/core/api';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { LEGAL_ROUTES } from '@/features/legal/legal-content';
 import { colors, fonts, radius, tabular, text } from '@/theme';
+import { kycSource } from '../kyc-source';
 import { useNewRegistrationStore } from '../new-registration-store';
 import { DocTile, useDocPicker } from './WizardParts';
 
@@ -28,8 +29,10 @@ function kycErrorMessage(err: unknown): string {
 
 /**
  * The [AI] CCCD panel of the owner step, shared with the voice registration: consent, both sides
- * of the card (uploaded at once, eKYC takes a stored URL), "Đọc thông tin từ CCCD" and the optional
- * portrait face match. The reading only fills the draft as suggestions; nothing is decided here.
+ * of the card (uploaded at once, eKYC takes a stored URL), "Đọc thông tin từ CCCD" and an optional
+ * portrait taken live with the front camera, checked for liveness ("is this a live person"). The
+ * liveness check does not compare the portrait with the card: the ward officer does that. The
+ * reading only fills the draft as suggestions; nothing is decided here.
  */
 export function IdCardCapture({
   onFilled,
@@ -43,10 +46,11 @@ export function IdCardCapture({
   const draft = useNewRegistrationStore();
   const docs = useDocPicker(true);
   const [scanning, setScanning] = useState(false);
-  const [matching, setMatching] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [extraction, setExtraction] = useState<KycIdCardExtraction | null>(null);
   const [lastFilled, setLastFilled] = useState(0);
-  const [face, setFace] = useState<KycFaceMatchResult | null>(null);
+  // A result belongs to the portrait it was run on: a new photo hides it.
+  const [liveness, setLiveness] = useState<{ fileUrl: string; result: KycLivenessResult } | null>(null);
   const [consentShake, setConsentShake] = useState(false);
   const front = draft.evidence.find((e) => e.evidenceType === EVIDENCE_TYPE.identityDocument);
   const back = draft.evidence.find((e) => e.evidenceType === EVIDENCE_TYPE.identityDocumentBack);
@@ -88,19 +92,33 @@ export function IdCardCapture({
     }
   };
 
-  const matchFace = async () => {
-    if (!draft.biometricConsent) return needConsent('đối chiếu khuôn mặt');
-    if (!selfie?.uploadedUrl || !front?.uploadedUrl) return docs.setError('Cần ảnh chân dung và ảnh mặt trước CCCD để đối chiếu.');
-    setMatching(true);
+  const live = liveness && liveness.fileUrl === selfie?.uploadedUrl ? liveness.result : null;
+  const checkLiveness = async () => {
+    if (!draft.biometricConsent) return needConsent('kiểm tra người thật');
+    if (!selfie?.uploadedUrl) return docs.setError('Chụp ảnh chân dung bằng camera trước.');
+    const fileUrl = selfie.uploadedUrl;
+    setChecking(true);
     docs.setError(undefined);
     try {
-      setFace(await vendorKycApi.matchFace({ selfieFileUrl: selfie.uploadedUrl, idCardFrontFileUrl: front.uploadedUrl, biometricConsent: true }));
+      const result = await vendorKycApi.checkLiveness({ selfieFileUrl: fileUrl, biometricConsent: true });
+      setLiveness({ fileUrl, result });
+      void Haptics.notificationAsync(result.isLive ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
     } catch (err) {
       docs.setError(kycErrorMessage(err));
     } finally {
-      setMatching(false);
+      setChecking(false);
     }
   };
+  const portraitLine = live
+    ? live.isAiGenerated
+      ? live.isLive
+        ? 'Người thật'
+        : 'Chưa xác nhận người thật'
+      : 'Chưa kiểm tra được'
+    : selfie
+      ? 'Bấm Kiểm tra để xác nhận là người thật'
+      : 'Không bắt buộc, chụp bằng camera trước';
+  const portraitColor = live?.isAiGenerated ? (live.isLive ? colors.onLeaf : colors.onDanger) : colors.muted;
 
   return (
     <>
@@ -122,7 +140,7 @@ export function IdCardCapture({
             }}
           >
             <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.ink }}>
-              Tôi đồng ý cho StreetBiz dùng ảnh CCCD và ảnh chân dung để đọc thông tin và đối chiếu khuôn mặt (dữ liệu sinh trắc học).{' '}
+              Tôi đồng ý cho StreetBiz dùng ảnh CCCD và ảnh chân dung để đọc thông tin và kiểm tra người thật (dữ liệu sinh trắc học). Không đồng ý vẫn nộp hồ sơ được: bạn tự nhập, cán bộ phường đối chiếu giấy tờ.{' '}
               <Text onPress={() => router.push(`${LEGAL_ROUTES.basis}?section=du-lieu` as Href)} accessibilityRole="link" style={{ fontFamily: fonts.semibold, color: colors.primary, textDecorationLine: 'underline' }}>
                 Căn cứ
               </Text>
@@ -158,26 +176,39 @@ export function IdCardCapture({
         />
         <View style={{ height: 1, backgroundColor: 'rgba(107,65,0,0.15)' }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <DocTile size="thumb" label="Ảnh chân dung" type={EVIDENCE_TYPE.portraitSelfie} onPick={() => void docs.choose(EVIDENCE_TYPE.portraitSelfie, false)} state={docs.state[EVIDENCE_TYPE.portraitSelfie]} />
+          <DocTile size="thumb" label="Ảnh chân dung" type={EVIDENCE_TYPE.portraitSelfie} onPick={() => void docs.takeSelfie(EVIDENCE_TYPE.portraitSelfie)} state={docs.state[EVIDENCE_TYPE.portraitSelfie]} />
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[text.subhead, { color: colors.ink }]}>Ảnh chân dung</Text>
-            <Text style={[text.footnote, tabular, { color: face ? (face.isMatch ? colors.onLeaf : colors.onDanger) : colors.muted, fontFamily: face ? fonts.bold : fonts.regular }]}>
-              {face ? `${face.isMatch ? 'Khớp' : 'Chưa khớp'}, giống ${face.similarityPercent}%` : selfie ? 'Bấm Đối chiếu để so với CCCD' : 'Không bắt buộc, để đối chiếu khuôn mặt'}
+            <Text accessibilityLiveRegion="polite" style={[text.footnote, { color: portraitColor, fontFamily: live?.isAiGenerated ? fonts.bold : fonts.regular }]}>
+              {portraitLine}
             </Text>
           </View>
           {selfie ? (
             <Pressable
-              onPress={() => void matchFace()}
-              disabled={matching || !selfie.uploadedUrl}
+              onPress={() => void checkLiveness()}
+              disabled={checking || !selfie.uploadedUrl}
               accessibilityRole="button"
-              accessibilityLabel="Đối chiếu khuôn mặt với CCCD"
+              accessibilityLabel="Kiểm tra người thật"
+              accessibilityState={{ disabled: checking || !selfie.uploadedUrl, busy: checking }}
               style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 16, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.sticker : colors.white, borderWidth: 1.5, borderColor: colors.sticker, opacity: !selfie.uploadedUrl ? 0.45 : 1 })}
             >
-              {matching ? <ActivityIndicator size="small" color={colors.cta} /> : <Text style={{ fontFamily: fonts.heavy, fontSize: 14, color: colors.onMango }}>Đối chiếu</Text>}
+              {checking ? <ActivityIndicator size="small" color={colors.cta} /> : <Text style={{ fontFamily: fonts.heavy, fontSize: 14, color: colors.onMango }}>Kiểm tra</Text>}
             </Pressable>
           ) : null}
         </View>
-        {face ? <Text style={[text.footnote, { color: colors.onMango }]}>{face.summary}</Text> : null}
+        {live ? (
+          <View style={{ gap: 4 }}>
+            <Text style={[text.caption, { color: colors.onMango }]}>Kiểm tra người thật [{kycSource(live.summary, live.isAiGenerated).label}]</Text>
+            <Text style={[text.footnote, { color: colors.onMango }]}>{kycSource(live.summary, live.isAiGenerated).text}</Text>
+            {live.needsManualVerification ? <Text style={[text.footnote, { color: colors.onMango, fontFamily: fonts.bold }]}>Cần cán bộ đối chiếu thêm.</Text> : null}
+            {live.warnings.map((w) => (
+              <Text key={w} style={[text.footnote, { color: colors.onDanger }]}>
+                • {w}
+              </Text>
+            ))}
+            <Text style={[text.caption, { color: colors.muted }]}>Chỉ cho biết ảnh được chụp từ người thật, không so với ảnh trên CCCD; cán bộ phường sẽ đối chiếu khuôn mặt.</Text>
+          </View>
+        ) : null}
         {docs.error ? (
           <View style={{ flexDirection: 'row', gap: 8, padding: 12, borderRadius: radius.control, backgroundColor: colors.dangerTint }}>
             <Icon sf="exclamationmark.circle.fill" md="error" size={16} color={colors.danger} />

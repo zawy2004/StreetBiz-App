@@ -19,10 +19,10 @@ jest.mock('@/components/forms/FileSourceSheet', () => ({ useFilePicker: () => ({
 jest.mock('@/features/buyer-discovery/geolocation', () => ({ detectPosition: jest.fn().mockRejectedValue(new Error('no fix')) }));
 jest.mock('@/features/ward-administration/ward-api', () => ({
   ...jest.requireActual('@/features/ward-administration/ward-api'),
-  complianceApi: { inspectPermit: jest.fn(), uploadEvidence: jest.fn(), geofenceDrift: jest.fn() },
+  complianceApi: { inspectPermit: jest.fn(), uploadEvidence: jest.fn(), geofenceDrift: jest.fn(), patrolHeatmap: jest.fn() },
 }));
 
-const api = complianceApi as unknown as Record<'inspectPermit' | 'geofenceDrift', jest.Mock>;
+const api = complianceApi as unknown as Record<'inspectPermit' | 'geofenceDrift' | 'patrolHeatmap', jest.Mock>;
 const TOKEN = 'SBP1.eyJjIjoxMn0.c2ln';
 
 const found: InspectPermitResult = {
@@ -53,6 +53,7 @@ afterEach(() => clients.splice(0).forEach((c) => c.clear()));
 beforeEach(() => {
   api.inspectPermit.mockReset().mockResolvedValue(found);
   api.geofenceDrift.mockReset().mockResolvedValue({ windowDays: 30, toleranceMeters: 25, items: [] });
+  api.patrolHeatmap.mockReset().mockResolvedValue([]);
 });
 
 describe("officer's patrol scanner reads the printed price-board link (WARD-11)", () => {
@@ -68,7 +69,8 @@ describe("officer's patrol scanner reads the printed price-board link (WARD-11)"
         <PermitScanScreen />
       </QueryClientProvider>,
     );
-    await fireEvent.changeText(screen.getByLabelText('Hoặc nhập mã in trên giấy phép'), pasted);
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhập mã' }));
+    await fireEvent.changeText(screen.getByLabelText('Mã in trên giấy phép'), pasted);
     await fireEvent.press(screen.getByText('Kiểm tra'));
 
     await waitFor(() => expect(api.inspectPermit).toHaveBeenCalled());

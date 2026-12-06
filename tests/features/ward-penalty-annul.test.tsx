@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
+import { wardApi } from '@/features/ward-administration/ward-api';
 import { wardFinanceApi, type WardFinanceContractDetail } from '@/features/ward-administration/ward-finance-api';
 import { WardFinanceDetailScreen } from '@/features/ward-administration/screens/WardFinanceScreens';
 
@@ -44,6 +45,7 @@ afterEach(() => jest.restoreAllMocks());
 
 it('records that the decision of a paid fine was annulled, with a reason', async () => {
   jest.spyOn(wardFinanceApi, 'getContract').mockResolvedValue(detail);
+  jest.spyOn(wardApi, 'me').mockResolvedValue({ sanctionAuthorityTitle: null } as never);
   const annul = jest.spyOn(wardFinanceApi, 'annulPaidPenalty').mockResolvedValue({ message: 'Đã ghi nhận huỷ quyết định' });
   // The confirm dialog: press its "Xác nhận" button straight away.
   jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Xác nhận')?.onPress?.());
@@ -54,10 +56,11 @@ it('records that the decision of a paid fine was annulled, with a reason', async
     </QueryClientProvider>,
   );
 
-  // Only the paid fine offers it; the unpaid one keeps collect / waive.
+  // Only the paid fine offers it. The unpaid one is paid into the Treasury, never at the ward.
   const annulButtons = await screen.findAllByRole('button', { name: 'Quyết định đã bị huỷ' });
   expect(annulButtons).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Thu tại chỗ' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Thu tại chỗ' })).toBeNull();
+  expect(screen.getByText(/phường không thu/)).toBeTruthy();
 
   await fireEvent.press(annulButtons[0]!);
   expect(screen.getByText('Ghi nhận quyết định đã bị huỷ')).toBeTruthy();

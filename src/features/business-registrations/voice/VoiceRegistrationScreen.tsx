@@ -419,7 +419,8 @@ function PhotoStep() {
       <Progress phase="photos" hint="Chụp xe hoặc quầy của bạn để phường dễ xét. Không bắt buộc." />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         <DocTile label="Ảnh xe hoặc quầy" type={EVIDENCE_TYPE.other} onPick={() => void docs.choose(EVIDENCE_TYPE.other, false)} />
-        {fixed ? <DocTile label={EVIDENCE_LABELS.BUSINESS_LICENSE} type={EVIDENCE_TYPE.businessLicense} required onPick={() => void docs.choose(EVIDENCE_TYPE.businessLicense)} /> : null}
+        {/* Optional: a conditional business line's sub-licence. The household business certificate is what filing issues. */}
+        {fixed ? <DocTile label={EVIDENCE_LABELS.BUSINESS_LICENSE} type={EVIDENCE_TYPE.businessLicense} onPick={() => void docs.choose(EVIDENCE_TYPE.businessLicense)} /> : null}
       </View>
       {docs.error ? <Text style={[text.footnote, { color: colors.onDanger }]}>{docs.error}</Text> : null}
       {docs.sheet}

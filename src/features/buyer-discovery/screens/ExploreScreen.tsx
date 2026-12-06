@@ -21,6 +21,8 @@ import { cartsCount, useCarts } from '@/features/cart/cart-api';
 import { ActiveOrderCard, CartBar, CartListSheet, CartSheet, CartsBar } from '@/features/cart/components/cart-parts';
 import { useCustomerOrders } from '@/features/orders/hooks/useOrders';
 import { useAuthStore } from '@/store/auth-store';
+import { radiusLabel } from '../ai-search';
+import { AiSearchAssist } from '../components/AiSearchAssist';
 import { storefrontQuery } from '../discovery-filters';
 import {
   CartButton,
@@ -82,8 +84,8 @@ export function ExploreScreen() {
   const sort = useDiscoveryStore((s) => s.sort);
   const query = useDiscoveryStore((s) => s.query);
   const recent = useDiscoveryStore((s) => s.recent);
-  const { setFilters, setQuery, remember, clearRecent, resetFilters } = useDiscoveryStore.getState();
-  const { wardId, categoryId, openNow } = filters;
+  const { setFilters, setQuery, setSort, remember, clearRecent, resetFilters } = useDiscoveryStore.getState();
+  const { wardId, categoryId, openNow, radiusMeters } = filters;
 
   const isCustomer = useAuthStore((s) => s.user?.role_code === 'CUSTOMER');
   // One draft cart per stall; the bar and the sheet follow how many there are.
@@ -174,6 +176,17 @@ export function ExploreScreen() {
         }
       />
 
+      <AiSearchAssist
+        query={query}
+        hasPosition={position != null}
+        onApply={(application) => {
+          setQuery(application.text);
+          setFilters(application.filters);
+          if (application.sort) setSort(application.sort);
+          if (application.text) remember(application.text);
+        }}
+      />
+
       {showSuggestions ? (
         <SearchSuggestions
           recent={recent}
@@ -224,6 +237,9 @@ export function ExploreScreen() {
             onPress={() => setSheet('sort')}
           />
           <Chip label="Bản đồ" icon={{ sf: 'map', md: 'map' }} onPress={openMap} />
+          {radiusMeters != null && position ? (
+            <Chip label={`Trong ${radiusLabel(radiusMeters)}`} selected icon={{ sf: 'xmark', md: 'close' }} accessibilityRole="switch" onPress={() => setFilters({ radiusMeters: null })} />
+          ) : null}
         </View>
       </View>
     </View>

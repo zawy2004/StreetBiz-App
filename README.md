@@ -127,10 +127,33 @@ Sao chép `.env.example` thành `.env`. Không commit file `.env`.
 | `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS` | Bật thông báo đẩy |
 | `EXPO_PUBLIC_ENABLE_PAYMENT_SANDBOX` | Dùng môi trường thanh toán thử |
 | `EXPO_PUBLIC_CITY_FEEDBACK_PHONE`, `EXPO_PUBLIC_CITY_FEEDBACK_URL` | Kênh góp ý 1022 của Đà Nẵng, hiện trên bảng giá |
+| `EXPO_PUBLIC_GOONG_MAPTILES_KEY` | Khoá **Maptiles** của Goong (cùng khoá với `VITE_GOONG_MAPTILES_KEY` của web). Để trống thì bản đồ đường phố dùng tạm ảnh nền Esri không cần khoá |
 
 > [!CAUTION]
 > Mọi biến `EXPO_PUBLIC_*` đều bị đóng gói vào app. Không đặt JWT, OTP, mật khẩu, khoá thanh
 > toán hay khoá nhà cung cấp vào các biến này.
+>
+> Ngoại lệ duy nhất là khoá Maptiles của Goong: khoá này sinh ra để nằm trong ứng dụng (web cũng đóng gói nó), nên
+> hãy giới hạn nó trên account.goong.io và chỉ dùng loại **Maptiles key**, không dùng API key.
+
+### Bản đồ Goong
+
+Bản đồ trong app (`src/components/map/GoongMap.tsx`) vẽ bằng goong-js trong WebView, giống web. Khoá đặt ở:
+
+- **Chạy dev (`npm start`):** thêm dòng `EXPO_PUBLIC_GOONG_MAPTILES_KEY=<khoá>` vào `.env`, rồi chạy lại
+  `npx expo start -c` (biến `EXPO_PUBLIC_*` được đóng vào bundle nên phải xoá cache).
+- **Build EAS (APK, store):** khai báo biến trên EAS, không ghi vào `eas.json` (file này nằm trong git):
+
+  ~~~powershell
+  eas env:create --name EXPO_PUBLIC_GOONG_MAPTILES_KEY --value <khoá> --visibility sensitive `
+    --environment development --environment preview --environment production
+  ~~~
+
+  Hoặc trên expo.dev → Project → *Environment variables* → *Add variable*, chọn cả ba môi trường. Build lại thì
+  APK mới có bản đồ Goong.
+
+Thiếu khoá, hoặc Goong từ chối khoá, thì bản đồ đường phố tự chuyển sang ảnh nền Esri để vẫn dùng được. Chế độ vệ tinh
+luôn là ảnh Esri kèm tên đường, như trên web.
 
 ## Các lệnh
 

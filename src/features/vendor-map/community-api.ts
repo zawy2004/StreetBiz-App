@@ -97,6 +97,25 @@ export type PermitVerification = {
   validUntil: string | null;
   /** Only when the permit is VALID and the stall keeps a board on StreetBiz; absent from an older server. */
   priceBoard?: PublicPriceBoard | null;
+  /** Food safety, read live like the board: only for a VALID permit; absent from an older server. */
+  foodSafety?: PublicFoodSafety | null;
+};
+
+/** The stall's food safety commitment and the certificates still in force. */
+export type PublicFoodSafety = {
+  /** When the vendor signed the food safety commitment at registration; null when not signed. */
+  commitmentAt: string | null;
+  certificates: PublicFoodSafetyCertificate[];
+};
+
+export type PublicFoodSafetyCertificate = {
+  certificateNumber: string;
+  issuedBy: string | null;
+  /** Calendar days (yyyy-MM-dd). */
+  issuedOn: string;
+  expiresOn: string;
+  /** The dishes the certificate covers. */
+  dishes: string[];
 };
 
 export type VendorReportType = 'GENERAL' | 'OVERCHARGE' | 'PRICE_NOT_POSTED';

@@ -6,7 +6,7 @@ import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from 'r
 import { Icon } from '@/components/common/Icon';
 import { colors, fonts, radius, shadow, sign, tabular } from '@/theme';
 import { searchAddress, type AddressMatch } from './forward-geocode';
-import type { MapLayer } from './LeafletMap';
+import type { MapLayer } from './GoongMap';
 
 /** A white capsule floating over the map (search, legend, buttons). */
 const floating = { backgroundColor: 'rgba(255,255,255,0.97)', boxShadow: shadow.raised } as const;

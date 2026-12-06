@@ -18,7 +18,7 @@ jest.mock('expo-audio', () => ({
 jest.mock('expo-audio/build/AudioModule', () => ({ __esModule: true, default: {} }));
 jest.mock('expo-file-system', () => ({ File: jest.fn(), Paths: { cache: {} } }));
 jest.mock('expo-speech', () => ({ speak: jest.fn(), stop: jest.fn(), getAvailableVoicesAsync: jest.fn().mockResolvedValue([]), VoiceQuality: { Default: 'Default', Enhanced: 'Enhanced' } }));
-jest.mock('@/components/map/LeafletMap', () => ({ LeafletMap: () => null }));
+jest.mock('@/components/map/GoongMap', () => ({ GoongMap: () => null }));
 
 const capital: AssistQuestion = { key: 'CAPITAL', text: 'Vốn bỏ ra ban đầu khoảng bao nhiêu ạ?', input: 'VOICE', choices: [], field: 'capitalAmount', skippable: false };
 

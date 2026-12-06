@@ -23,6 +23,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Plate } from '@/ui';
 import { formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { AiSuggestionCard } from '../components/ReviewParts';
+import { ZoneSegmentsCard } from '../components/ZoneSegmentsCard';
 import { formatDateVn, todayVn, toApiTime, wardConfigApi, type UpsertZoneRequest, type WardPenaltyType, type WardZone, type ZoneFeeComponentInput, type ZoneImpactPreview } from '../ward-config-api';
 
 const go = (href: string) => router.push(href as Href);
@@ -500,6 +501,13 @@ export function ZoneEditScreen() {
             impact.vendorsToNotify ? `${impact.vendorsToNotify} hộ sẽ được thông báo.` : null,
           ].filter(Boolean).join('\n')}
         />
+      ) : null}
+
+      {zone ? (
+        <>
+          <Heading title={`Đoạn phố đặt ô (${zone.streetSegments?.length ?? 0})`} />
+          <ZoneSegmentsCard zone={zone} />
+        </>
       ) : null}
 
       {history.data && history.data.length ? (

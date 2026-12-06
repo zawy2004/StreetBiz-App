@@ -52,6 +52,14 @@ export type PenaltyReceiptDto = {
   submittedAt: string;
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** Set once the receipt was found on a Treasury statement the ward imported. */
+  treasuryCheckedAt?: string | null;
+};
+/** The State Treasury account a ward's sanction decisions name. */
+export type TreasuryAccountDto = {
+  accountNumber: string | null;
+  accountName: string | null;
+  bankName: string | null;
 };
 /** A fine is paid to the State Treasury, not through StreetBiz: how to pay it and the receipt so far. */
 export type PenaltyTreasuryDto = {
@@ -67,6 +75,17 @@ export type PenaltyTreasuryDto = {
   canSubmit: boolean;
   instructions: string[];
   latestReceipt: PenaltyReceiptDto | null;
+  /** Điều 73: 10 days from the decision (or the longer time it gives). "YYYY-MM-DD". */
+  dueDate?: string | null;
+  /** Days past the due date, and 0,05% of the fine for each (Điều 78 khoản 3). */
+  daysLate?: number;
+  lateAmount?: number;
+  treasuryAccount?: TreasuryAccountDto | null;
+  /** The transfer description that tells the Treasury which decision the money is for. */
+  transferContent?: string;
+  /** Set when a decision reduced the fine (Điều 77): the amount before it. */
+  amountBeforeRelief?: number | null;
+  reliefDecisionNumber?: string | null;
 };
 export type SubmitPenaltyReceiptBody = {
   receiptUrl: string;
@@ -487,6 +506,29 @@ export type ReportSummaryDto = {
   basis: string;
 };
 
+/**
+ * One receipt in the ward's "lịch sử thu": who paid what, when, how, and the reference to check it
+ * against (`PAYOS-{orderCode}` in payOS's own list, the Treasury receipt number, the officer's note).
+ * `paymentStatus` is SUCCESS, or REFUND_REQUIRED / REFUNDED once the money is owed back.
+ */
+export type WardReceiptDto = {
+  invoiceId: number;
+  invoiceNumber: string;
+  issuedAt: string;
+  kind: 'FEE' | 'PENALTY';
+  payerName: string | null;
+  payerPhone: string | null;
+  slotCode: string | null;
+  description: string;
+  amount: number;
+  provider: string | null;
+  providerReference: string | null;
+  paymentStatus: 'SUCCESS' | 'REFUND_REQUIRED' | 'REFUNDED' | null;
+};
+
+/** The receipts of a period, newest first, with the period the server actually used. */
+export type WardReceiptListDto = { from: string; to: string; items: WardReceiptDto[] };
+
 export const wardReportApi = {
   /** WARD-14. Defaults (no `from`/`to`) mirror the backend's own default: the 1st of the current month through today. */
   collectionReport: (from?: string, to?: string) =>
@@ -495,6 +537,21 @@ export const wardReportApi = {
   /** WARD-14 as an .xlsx workbook: the same totals plus the receipts behind them. */
   collectionReportXlsx: (from?: string, to?: string) =>
     apiGetBlob(`/ward/reports/collection/export${queryString({ from, to })}`),
+
+  /**
+   * The month's sidewalk fees as the "bảng kê" to pay into the State budget (TT 74/2022/TT-BTC):
+   * fee and deposit apart, by payment method, with signature lines. Fines are not in it. Opened
+   * on the phone through `shareProtectedFile(remittanceExportPath(...))`.
+   */
+  remittanceExportPath: (year: number, month: number) =>
+    `/ward/reports/remittance/export${queryString({ year: String(year), month: String(month) })}`,
+
+  /** "Lịch sử thu": every receipt of the ward in the period (default: this month), newest first. */
+  receipts: (from?: string, to?: string) =>
+    apiGet<WardReceiptListDto>(`/ward/reports/receipts${queryString({ from, to })}`),
+
+  /** One receipt of the ward as the household's PDF, for `shareProtectedFile`. */
+  receiptPdfPath: (invoiceId: number) => `/ward/reports/receipts/${invoiceId}/pdf`,
 
   /** WARD-15. */
   dashboard: () => apiGet<WardDashboardDto>('/ward/dashboard'),

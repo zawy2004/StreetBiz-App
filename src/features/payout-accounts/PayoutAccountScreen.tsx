@@ -11,7 +11,7 @@ import { showToast } from '@/components/feedback/Toast';
 import { PasswordField, TextField } from '@/components/forms/TextField';
 import { Screen } from '@/components/layout/Screen';
 import { StatusPill } from '@/components/status/StatusPill';
-import { errorMessage, type PayoutAccountDto } from '@/core/api';
+import { errorMessage, type PayoutAccountDto, type PendingPayoutChangeDto } from '@/core/api';
 import { colors, fonts, radius, shadow, tabular, text } from '@/theme';
 import { formatVietnamDateTime } from '@/utils/format';
 import { GUIDE_STEPS, keyErrors, OWNER_COPY, summarizeAccount, webhookNote } from './payout-account-view';
@@ -25,7 +25,7 @@ const card = { padding: 16, gap: 12, borderRadius: radius.card, borderCurve: 'co
  * sent once and never returned, so the form is always blank and the account is shown masked.
  */
 export function PayoutAccountScreen({ owner }: { owner: PayoutOwner }) {
-  const { query, connect, check, disconnect } = usePayoutAccount(owner);
+  const { query, connect, check, disconnect, approve, reject } = usePayoutAccount(owner);
   const copy = OWNER_COPY[owner];
 
   return (
@@ -50,14 +50,24 @@ export function PayoutAccountScreen({ owner }: { owner: PayoutOwner }) {
             onCheck={() => check.mutate(undefined, { onSuccess: (next) => showToast(next.status === 'ACTIVE' ? 'Kết nối vẫn hoạt động' : 'payOS không chấp nhận khoá này', next.status === 'ACTIVE' ? 'success' : 'error') })}
             onDisconnect={() => disconnect.mutate(undefined, { onSuccess: () => showToast('Đã ngắt kết nối') })}
           />
+          {owner === 'ward' && query.data.pendingChange ? (
+            <PendingChangeCard
+              change={query.data.pendingChange}
+              deciding={approve.isPending || reject.isPending}
+              error={approve.isError ? errorMessage(approve.error) : reject.isError ? errorMessage(reject.error) : undefined}
+              onApprove={() => approve.mutate(query.data.pendingChange!.requestId, { onSuccess: () => showToast('Đã duyệt tài khoản nhận phí mới', 'success') })}
+              onReject={(reason) => reject.mutate({ requestId: query.data.pendingChange!.requestId, reason }, { onSuccess: () => showToast('Đã từ chối đề nghị') })}
+            />
+          ) : null}
           <KeyForm
             replacing={query.data.connected}
             pending={connect.isPending}
             error={connect.isError ? errorMessage(connect.error) : undefined}
             onSubmit={(values, done) =>
               connect.mutate(values, {
-                onSuccess: () => {
-                  showToast('Đã kết nối tài khoản nhận tiền', 'success');
+                onSuccess: (next) => {
+                  // A ward officer only proposes: the Chairman / Vice-Chairman approves first.
+                  showToast(owner === 'ward' && next.pendingChange ? 'Đã gửi đề nghị. Chủ tịch hoặc Phó Chủ tịch phường sẽ duyệt trước khi áp dụng.' : 'Đã kết nối tài khoản nhận tiền', 'success');
                   done();
                 },
               })
@@ -135,6 +145,77 @@ function AccountCard({
           <Button label="Ngắt kết nối" variant="secondary" disabled={checking || disconnecting} onPress={confirmDisconnect} style={{ flex: 1 }} />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A proposal to change the ward's receiving account. Households pay State money into it, so an
+ * officer without sanction authority only proposes keys; the Chairman / Vice-Chairman (never the
+ * proposer) compares the bank account with the ward's own and approves or rejects.
+ */
+function PendingChangeCard({
+  change,
+  deciding,
+  error,
+  onApprove,
+  onReject,
+}: {
+  change: PendingPayoutChangeDto;
+  deciding: boolean;
+  error?: string;
+  onApprove: () => void;
+  onReject: (reason: string) => void;
+}) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const rows = [
+    { label: 'Ngân hàng', value: change.bankName },
+    { label: 'Số tài khoản', value: change.accountNumberMasked },
+    { label: 'Chủ tài khoản', value: change.accountName },
+  ];
+  const confirmApprove = () =>
+    Alert.alert('Duyệt tài khoản nhận phí mới?', `Từ nay hộ trả phí thuê ô vào ${change.bankName ?? 'tài khoản'} ${change.accountNumberMasked ?? ''} (${change.accountName ?? 'chưa rõ chủ tài khoản'}).`, [
+      { text: 'Quay lại', style: 'cancel' },
+      { text: 'Duyệt', onPress: onApprove },
+    ]);
+  return (
+    <View accessibilityLabel="Đề nghị đổi tài khoản nhận phí" style={[card, { backgroundColor: colors.mangoTint, boxShadow: undefined, borderWidth: 1.5, borderColor: colors.sticker }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon sf="clock.fill" md="schedule" size={20} color={colors.onMango} />
+        <Text accessibilityRole="header" style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 17, color: colors.onMango }}>
+          Đề nghị đổi tài khoản đang chờ duyệt
+        </Text>
+      </View>
+      <Text style={[text.footnote, { color: colors.ink }]}>{`${change.requestedByName ?? 'Một cán bộ'} đề nghị đổi sang tài khoản dưới đây (${formatVietnamDateTime(change.requestedAt)}). Tài khoản hiện tại vẫn dùng cho đến khi được duyệt.`}</Text>
+      <View style={{ borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.card, paddingHorizontal: 14 }}>
+        {rows.map((row, i) => (
+          <View key={row.label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.separator }}>
+            <Text style={[text.footnote, { color: colors.muted }]}>{row.label}</Text>
+            <Text style={[{ flexShrink: 1, textAlign: 'right', fontFamily: fonts.semibold, fontSize: 15, color: colors.ink }, tabular]}>{row.value ?? '—'}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={[text.footnote, { color: colors.ink }]}>Chỉ duyệt khi chủ tài khoản là UBND phường hoặc đơn vị thu phí đã được giao.</Text>
+      {error ? <Banner tone="danger">{error}</Banner> : null}
+      {change.canDecide ? (
+        rejecting ? (
+          <View style={{ gap: 10 }}>
+            <TextField label="Lý do từ chối" value={reason} onChangeText={setReason} multiline maxLength={500} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Button label="Huỷ" variant="secondary" onPress={() => setRejecting(false)} style={{ flex: 1 }} />
+              <Button label="Từ chối đề nghị" variant="danger" loading={deciding} disabled={!reason.trim()} onPress={() => onReject(reason.trim())} style={{ flex: 1.4 }} />
+            </View>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button label="Duyệt tài khoản này" variant="sign" loading={deciding} onPress={confirmApprove} style={{ flex: 1.4 }} />
+            <Button label="Từ chối" variant="secondary" disabled={deciding} onPress={() => setRejecting(true)} style={{ flex: 1 }} />
+          </View>
+        )
+      ) : (
+        <Text style={[text.footnote, { color: colors.muted }]}>Chờ Chủ tịch hoặc Phó Chủ tịch UBND phường (hoặc người được giao) duyệt. Người đề nghị không tự duyệt.</Text>
+      )}
     </View>
   );
 }

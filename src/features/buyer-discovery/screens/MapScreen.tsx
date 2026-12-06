@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/common/Avatar';
 import { Segments } from '@/components/common/Blocks';
 import { Icon } from '@/components/common/Icon';
-import { LeafletMap, type LeafletMapHandle, type MapMarker } from '@/components/map/LeafletMap';
+import { GoongMap, type GoongMapHandle, type MapMarker } from '@/components/map/GoongMap';
 import type { StorefrontSummary } from '@/core/api/types';
 import { DEFAULT_CENTER } from '@/features/sidewalk-slots/map-constants';
 import { communityApi, type ActiveVendor } from '@/features/vendor-map/community-api';
@@ -43,7 +43,7 @@ const CLOSED_PIN = colors.muted;
  */
 export function MapScreen() {
   const insets = useSafeAreaInsets();
-  const map = useRef<LeafletMapHandle>(null);
+  const map = useRef<GoongMapHandle>(null);
   const wardId = useDiscoveryStore((s) => s.filters.wardId);
   const position = useDiscoveryStore((s) => s.position);
   const locateStatus = useDiscoveryStore((s) => s.locateStatus);
@@ -97,7 +97,7 @@ export function MapScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#EEF3EF' }}>
       <Stack.Screen options={{ title: 'Bản đồ' }} />
-      <LeafletMap
+      <GoongMap
         ref={map}
         center={position ? [position.latitude, position.longitude] : DEFAULT_CENTER}
         zoom={15}

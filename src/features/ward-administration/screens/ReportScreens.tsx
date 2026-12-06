@@ -18,27 +18,10 @@ import { errorMessage } from '@/core/api';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Plate } from '@/ui';
 import { formatShortMoney, formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
-import { useCollectionPerformance, useCollectionReport, useCollectionTrend, useMarkRefunded, useReceivables, useRemindDebtor, useReportSummary, useWardDebtors, useWardRefunds, type ReportPeriod } from '../useWardReports';
+import { useCollectionPerformance, useCollectionReport, useCollectionTrend, useMarkRefunded, useReceivables, useRemindDebtor, useReportSummary, useWardDebtors, useWardRefunds } from '../useWardReports';
+import { periodOf, PRESETS, type Preset } from '../report-period';
+import { RemittanceExportCard } from './TreasuryScreens';
 
-type Preset = 'thisMonth' | 'lastMonth' | 'd30' | 'year';
-const PRESETS: { key: Preset; label: string }[] = [
-  { key: 'thisMonth', label: 'Tháng này' },
-  { key: 'lastMonth', label: 'Tháng trước' },
-  { key: 'd30', label: '30 ngày' },
-  { key: 'year', label: 'Năm nay' },
-];
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function periodOf(p: Preset): ReportPeriod {
-  const now = new Date();
-  if (p === 'thisMonth') return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: ymd(now) };
-  if (p === 'lastMonth') return { from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)) };
-  if (p === 'd30') {
-    const f = new Date(now);
-    f.setDate(f.getDate() - 30);
-    return { from: ymd(f), to: ymd(now) };
-  }
-  return { from: ymd(new Date(now.getFullYear(), 0, 1)), to: ymd(now) };
-}
 const TONE = {
   ATTENTION: { wash: colors.mangoTint, ink: colors.onMango, sf: 'exclamationmark.circle.fill', md: 'error', label: 'Cần chú ý' },
   NEUTRAL: { wash: colors.sunken, ink: colors.ink, sf: 'info.circle.fill', md: 'info', label: 'Ghi nhận' },
@@ -244,6 +227,8 @@ export function CollectionReportScreen() {
         </>
       ) : null}
       <Button label="Xuất Excel" variant="secondary" icon={{ sf: 'tablecells', md: 'table_view' }} loading={exporting} onPress={() => void exportXlsx()} />
+      <Button label="Lịch sử thu từng khoản" variant="secondary" icon={{ sf: 'list.bullet.rectangle', md: 'receipt' }} onPress={() => router.push('/ward/more/finance/history' as Href)} />
+      <RemittanceExportCard />
     </Screen>
   );
 }

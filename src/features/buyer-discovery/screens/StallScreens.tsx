@@ -27,10 +27,12 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { StockTag } from '@/components/status/MockBadge';
 import { commerceApi, errorMessage, type CommerceCart, type MarketplaceMenuItem, type StorefrontDetail } from '@/core/api';
 import { useStartChat } from '@/features/chat/hooks/useChat';
+import { openContentReport } from '@/features/vendor-reports/screens/ContentReportScreen';
+import { ReviewSummaryCard } from '../components/ReviewSummaryCard';
 import { CARTS_KEY, askToSignIn, cartCount, putCart, useAddToCart, useSetCartQuantity, useStoreCart } from '@/features/cart/cart-api';
 import { CartBar, CartSheet, QtyStepper } from '@/features/cart/components/cart-parts';
 import { useAuthStore } from '@/store/auth-store';
@@ -274,6 +276,7 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
       ) : null}
 
       <View style={{ paddingTop: 26, gap: 30 }}>
+        <ReviewSummaryCard storefrontId={s.storefrontId} />
         <Section title="Thực đơn" note={dishCount ? `${dishCount} món, chạm + là vào giỏ` : undefined}>
           {menu.length > 1 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
@@ -309,7 +312,7 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
         <Section title="Lấy món tại ô" note="Ô vỉa hè do phường cấp phép">
           <View style={{ marginHorizontal: 20, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
             <View style={{ borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, overflow: 'hidden' }}>
-              <LeafletMap center={[s.latitude, s.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 150 }} />
+              <GoongMap center={[s.latitude, s.longitude]} zoom={18} markers={markers} interactive={false} style={{ height: 150 }} />
             </View>
             <View style={{ padding: 16, gap: 6 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -342,8 +345,20 @@ function StallPage({ detail, cart }: { detail: StorefrontDetail; cart: CommerceC
             </View>
           </Section>
         ) : null}
+
+        <ReportLink label="Báo cáo quán này với quản trị viên" onPress={() => openContentReport('STOREFRONT', s.storefrontId, s.storefrontName)} />
       </View>
     </ScrollView>
+  );
+}
+
+/** A quiet way to flag a listing to the platform's moderators (REV-03), at the end of the page. */
+function ReportLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}>
+      <Icon sf="flag" md="flag" size={14} color={colors.muted} />
+      <Text style={[text.footnote, { color: colors.muted, textDecorationLine: 'underline' }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -526,6 +541,7 @@ export function ItemDetailScreen() {
               <TextField label="Ghi chú cho quán" optional value={note} onChangeText={setNote} placeholder="VD: ít cay, không hành" maxLength={200} />
             </>
           ) : null}
+          <ReportLink label="Báo cáo món này" onPress={() => openContentReport('MENU_ITEM', d.menuItemId, d.itemName)} />
         </View>
       </ScrollView>
 

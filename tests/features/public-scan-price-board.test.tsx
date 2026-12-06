@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { communityApi, type PermitVerification } from '@/features/vendor-map/community-api';
+import { VerdictFoodSafety } from '@/features/vendor-map/components/FoodSafetyPanel';
 import { VerdictPriceBoard } from '@/features/vendor-map/components/PriceBoardPanel';
 import { PublicScanScreen } from '@/features/vendor-map/screens/CommunityScreens';
 
@@ -12,13 +13,13 @@ jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
   useLocalSearchParams: () => ({}),
 }));
-// No camera under Jest: the permission is not granted yet, so the paste box is the way in.
+// No camera under Jest: the permission is not granted yet, so the typed code is the way in.
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
   useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
 }));
 jest.mock('@react-native-community/netinfo', () => jest.requireActual('@react-native-community/netinfo/jest/netinfo-mock.js'));
-jest.mock('@/components/map/LeafletMap', () => ({ LeafletMap: () => null }));
+jest.mock('@/components/map/GoongMap', () => ({ GoongMap: () => null }));
 // Where the buyer stands is optional; here the phone says nothing.
 jest.mock('@/features/buyer-discovery/geolocation', () => ({ detectPosition: jest.fn().mockRejectedValue(new Error('no fix')) }));
 jest.mock('@/features/vendor-map/community-api', () => ({
@@ -68,7 +69,9 @@ function renderScan() {
 }
 
 async function check(text: string) {
-  await fireEvent.changeText(screen.getByLabelText('Hoặc dán mã giấy phép'), text);
+  // The full-screen scanner keeps the paste box behind "Nhập mã".
+  await fireEvent.press(screen.getByRole('button', { name: 'Nhập mã' }));
+  await fireEvent.changeText(screen.getByLabelText('Mã giấy phép'), text);
   await fireEvent.press(screen.getByText('Kiểm tra'));
 }
 
@@ -155,5 +158,45 @@ describe('VerdictPriceBoard', () => {
   it('tells a valid stall without a board that the paper board is still required', async () => {
     await render(<VerdictPriceBoard result={valid({ priceBoard: null })} printedVersion={null} />);
     expect(screen.getByText('Quầy chưa đăng bảng giá trên StreetBiz')).toBeTruthy();
+  });
+});
+
+const ATTP: NonNullable<PermitVerification['foodSafety']> = {
+  commitmentAt: '2026-03-02T01:30:00Z',
+  certificates: [
+    { certificateNumber: 'ATTP-2026-014', issuedBy: 'Ban Quản lý ATTP Đà Nẵng', issuedOn: '2026-04-01', expiresOn: '2027-03-31', dishes: ['Bánh mì thịt', 'Cà phê sữa đá'] },
+  ],
+};
+
+describe('VerdictFoodSafety', () => {
+  it('shows the commitment and each certificate in force with its dishes', async () => {
+    await render(<VerdictFoodSafety result={valid({ foodSafety: ATTP })} />);
+    expect(screen.getByText('An toàn thực phẩm')).toBeTruthy();
+    expect(screen.getByText('Đã ký cam kết an toàn thực phẩm ngày 02/03/2026.')).toBeTruthy();
+    expect(screen.getByText('Giấy chứng nhận số ATTP-2026-014')).toBeTruthy();
+    expect(screen.getByText('Ban Quản lý ATTP Đà Nẵng · Cấp ngày 01/04/2026 · còn hiệu lực đến 31/03/2027')).toBeTruthy();
+    expect(screen.getByText('Cà phê sữa đá')).toBeTruthy();
+  });
+
+  it('says plainly when nothing is on file', async () => {
+    await render(<VerdictFoodSafety result={valid({ foodSafety: { commitmentAt: null, certificates: [] } })} />);
+    expect(screen.getByText('Chưa có cam kết an toàn thực phẩm trên StreetBiz.')).toBeTruthy();
+    expect(screen.getByText('Quầy chưa có giấy chứng nhận an toàn thực phẩm còn hiệu lực trên StreetBiz.')).toBeTruthy();
+  });
+
+  it('shows nothing for an invalid permit or an answer without food safety', async () => {
+    await render(<VerdictFoodSafety result={valid({ isValid: false, status: 'SUSPENDED', foodSafety: ATTP })} />);
+    expect(screen.queryByText('An toàn thực phẩm')).toBeNull();
+    await render(<VerdictFoodSafety result={valid()} />);
+    expect(screen.queryByText('An toàn thực phẩm')).toBeNull();
+  });
+
+  it('appears on the scanner under the board after a valid check', async () => {
+    verifyPermit.mockResolvedValue(valid({ foodSafety: ATTP }));
+    await renderScan();
+    await check(TOKEN);
+
+    expect(await screen.findByText('Giấy chứng nhận số ATTP-2026-014', {}, { timeout: 15000 })).toBeTruthy();
+    expect(screen.getByText('Bảng giá niêm yết')).toBeTruthy();
   });
 });

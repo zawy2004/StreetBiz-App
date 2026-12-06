@@ -26,5 +26,8 @@ export function usePayoutAccount(owner: PayoutOwner) {
   const connect = useMutation({ mutationFn: api.connect, onSuccess: remember });
   const check = useMutation({ mutationFn: api.check, onSuccess: remember });
   const disconnect = useMutation({ mutationFn: api.disconnect, onSuccess: remember });
-  return { query, connect, check, disconnect };
+  // A ward's proposed account change, decided by the Chairman / Vice-Chairman (never the proposer).
+  const approve = useMutation({ mutationFn: (requestId: number) => wardPayoutApi.approveChange(requestId), onSuccess: remember });
+  const reject = useMutation({ mutationFn: (v: { requestId: number; reason: string }) => wardPayoutApi.rejectChange(v.requestId, v.reason), onSuccess: remember });
+  return { query, connect, check, disconnect, approve, reject };
 }
