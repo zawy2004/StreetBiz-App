@@ -24,6 +24,7 @@ import { Pass, Plate } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { AiSuggestionCard } from '../components/ReviewParts';
 import { useRegistrationIntegrity, type IntegrityFlag, type RegistrationIntegrity } from '../ward-integrity-api';
+import { KYC_CHECK_TITLE, kycCheckFigures } from '../kyc-checks';
 import { complianceApi, evidenceLabels, type WardEnrollmentDetail } from '../ward-api';
 
 /** Statuses an officer can still decide on (same set as the web desk). */
@@ -590,16 +591,15 @@ function ChecksSection({
       <IntegrityPanel data={integrity} />
 
       {d.kycChecks.length > 0 ? (
-        <ListGroup title="eKYC của máy chủ (FPT.AI)">
+        <ListGroup title="eKYC của máy chủ" footer="Kiểm tra người thật không so ảnh chân dung với ảnh trên CCCD: cán bộ đối chiếu khuôn mặt.">
           {d.kycChecks.map((k, i) => {
             const bad = k.isMatch === false;
             const warn = bad || Boolean(k.warnings);
-            const figures = [k.similarityPercent != null ? `Giống ${k.similarityPercent}%` : null, k.confidencePercent != null ? `Tin cậy ${k.confidencePercent}%` : null].filter(Boolean).join(', ');
             return (
               <ListRow
                 key={`${k.checkType}-${i}`}
-                title={k.checkType === 'FACE_MATCH' ? 'Khớp khuôn mặt' : 'Đọc thông tin CCCD'}
-                subtitle={[figures, k.warnings].filter(Boolean).join('\n') || formatVietnamDateTime(k.createdAt)}
+                title={`${KYC_CHECK_TITLE[k.checkType] ?? k.checkType} [AI - ${k.provider}]`}
+                subtitle={[kycCheckFigures(k), k.warnings].filter(Boolean).join('\n') || formatVietnamDateTime(k.createdAt)}
                 icon={warn ? { sf: 'exclamationmark.triangle.fill', md: 'warning' } : { sf: 'checkmark.circle.fill', md: 'check_circle' }}
                 tint={bad ? colors.danger : warn ? colors.onMango : colors.leaf}
                 tileColor={bad ? colors.dangerTint : warn ? colors.mangoTint : colors.leafTint}

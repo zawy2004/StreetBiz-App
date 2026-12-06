@@ -16,7 +16,7 @@ function guessName(uri: string, type: string) {
   return `${last}.${type === 'application/pdf' ? 'pdf' : type.split('/')[1] ?? 'jpg'}`;
 }
 
-async function fromImagePicker(source: 'camera' | 'library', quality: number): Promise<PickedFile | null> {
+async function fromImagePicker(source: 'camera' | 'library', quality: number, front = false): Promise<PickedFile | null> {
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -24,7 +24,7 @@ async function fromImagePicker(source: 'camera' | 'library', quality: number): P
       return null;
     }
   }
-  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality, exif: false };
+  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality, exif: false, ...(front ? { cameraType: ImagePicker.CameraType.front } : {}) };
   const result =
     source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
   if (result.canceled || !result.assets[0]) return null;
@@ -41,8 +41,9 @@ async function fromDocuments(types: string[]): Promise<PickedFile | null> {
   return { uri: a.uri, name: a.name ?? guessName(a.uri, type), type, size: a.size };
 }
 
-export async function pickFile(source: PickSource, opts: { quality?: number; documentTypes?: string[] } = {}) {
+/** `frontCamera`: a live portrait, opened on the selfie camera (the liveness check needs a live shot). */
+export async function pickFile(source: PickSource, opts: { quality?: number; documentTypes?: string[]; frontCamera?: boolean } = {}) {
   if (source === 'document') return fromDocuments(opts.documentTypes ?? ['application/pdf', 'image/*']);
-  return fromImagePicker(source, opts.quality ?? 0.8);
+  return fromImagePicker(source, opts.quality ?? 0.8, opts.frontCamera);
 }
 

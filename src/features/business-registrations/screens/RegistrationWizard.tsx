@@ -146,7 +146,7 @@ export function RegistrationTypeStep() {
         {/* Hồ sơ đăng ký hộ kinh doanh, items ii-iv: only when family members register together (no business licence: it is what this procedure issues). */}
         <ListRow title="CCCD của từng thành viên hộ gia đình" subtitle="Nếu có thành viên cùng đăng ký" icon={{ sf: 'person.2.fill', md: 'group' }} chevron={false} />
         <ListRow title={`${EVIDENCE_LABELS.HOUSEHOLD_MEETING_MINUTES} và ${EVIDENCE_LABELS.HOUSEHOLD_AUTHORIZATION.toLowerCase()}`} subtitle="Nếu có thành viên cùng đăng ký" icon={{ sf: 'doc.text.fill', md: 'description' }} chevron={false} />
-        <ListRow title="Ảnh chân dung" subtitle="Không bắt buộc, để đối chiếu khuôn mặt" icon={{ sf: 'person.crop.square', md: 'portrait' }} tint={colors.muted} tileColor={colors.sunken} chevron={false} />
+        <ListRow title="Ảnh chân dung" subtitle="Không bắt buộc, chụp bằng camera trước để kiểm tra người thật" icon={{ sf: 'person.crop.square', md: 'portrait' }} tint={colors.muted} tileColor={colors.sunken} chevron={false} />
       </ListGroup>
     </WizardStep>
   );

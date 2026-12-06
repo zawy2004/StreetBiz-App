@@ -869,7 +869,7 @@ export const LEGAL_BASIS: LegalDocument = {
         },
         {
           kind: 'p',
-          text: 'Việc nhận dạng ảnh CCCD và đối chiếu khuôn mặt chỉ thực hiện khi bạn đồng ý riêng. Không đồng ý vẫn nộp hồ sơ được, cán bộ phường đối chiếu giấy tờ trực tiếp. Chi tiết xem Chính sách bảo mật.',
+          text: 'Việc đọc ảnh CCCD và kiểm tra người thật (liveness) chỉ thực hiện khi bạn đồng ý riêng. Không đồng ý vẫn nộp hồ sơ được, cán bộ phường đối chiếu giấy tờ trực tiếp. Chi tiết xem Chính sách bảo mật.',
         },
       ],
     },

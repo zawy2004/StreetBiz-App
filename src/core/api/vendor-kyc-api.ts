@@ -3,7 +3,7 @@ import { apiPost } from './client';
 /**
  * REG-02 eKYC (mirrors StreetBiz-BE `VendorKycController`).
  *
- * Both calls spend real FPT.AI credits and are rate limited to 10/minute per account, so the
+ * Both calls spend real VNPT eKYC requests and are rate limited to 10/minute per account, so the
  * UI must only fire them on an explicit user action — never on render or on every keystroke.
  */
 
@@ -27,21 +27,29 @@ export type KycIdCardExtraction = {
   warnings: string[];
   isAiGenerated: boolean;
   summary: string;
+  /** Who read the card: "VNPT eKYC" or "Gemini Vision"; null when nothing did. */
+  provider?: string | null;
 };
 
-export type KycFaceMatchResult = {
-  isMatch: boolean;
-  similarityPercent: number;
-  /** True when both photos were ID cards — i.e. no real portrait was supplied. */
-  bothImagesAreIdCards: boolean;
+/**
+ * Passive liveness of one portrait: was it taken of a live person (not a photo of a photo or a
+ * screen)? It does not compare the portrait with the card photo: the ward officer does that.
+ */
+export type KycLivenessResult = {
+  isLive: boolean;
+  /** VNPT's raw liveness_prob x 100, for the record. It is high on failures too, so it is not a
+   * live-person score: show `isLive`, never this. Null when nothing was checked. */
+  scorePercent: number | null;
   needsManualVerification: boolean;
   warnings: string[];
+  /** False when VNPT did not answer: nothing was checked and nothing was recorded. */
   isAiGenerated: boolean;
   summary: string;
+  provider: string | null;
 };
 
-/** Both calls may try every FPT.AI key and then Gemini (the server stops at 45 s), so they get
- * longer than the client's 20 s default. */
+/** OCR may try VNPT eKYC and then Gemini (the server stops at 45 s), so these calls get longer
+ * than the client's 20 s default. */
 const KYC_TIMEOUT_MS = 60_000;
 
 export const vendorKycApi = {
@@ -55,10 +63,7 @@ export const vendorKycApi = {
     biometricConsent: boolean;
   }) => apiPost<KycIdCardExtraction>('/vendor/kyc/id-card', payload, { timeout: KYC_TIMEOUT_MS }),
 
-  /** Compares the portrait against the photo printed on the CCCD. JPG only (FPT.AI limit). */
-  matchFace: (payload: {
-    selfieFileUrl: string;
-    idCardFrontFileUrl: string;
-    biometricConsent: boolean;
-  }) => apiPost<KycFaceMatchResult>('/vendor/kyc/face-match', payload, { timeout: KYC_TIMEOUT_MS }),
+  /** Checks that the portrait, taken with the front camera, is of a live person (VNPT only). */
+  checkLiveness: (payload: { selfieFileUrl: string; biometricConsent: boolean }) =>
+    apiPost<KycLivenessResult>('/vendor/kyc/liveness', payload, { timeout: KYC_TIMEOUT_MS }),
 };

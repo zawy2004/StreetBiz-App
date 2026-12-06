@@ -11,6 +11,7 @@ import { StatusHeader } from '@/components/native/StatusHeader';
 import { StepProgress } from '@/components/native/StepFlow';
 import { errorMessage, vendorRegistrationApi, type ApiEvidenceType } from '@/core/api';
 import type { PickedFile } from '@/core/api/upload';
+import { pickFile } from '@/services/upload/pick-file';
 import { colors, fonts, radius, shadow, sign, text } from '@/theme';
 import { EVIDENCE_LABELS, evidenceFileProblem, evidenceSlot, useNewRegistrationStore } from '../new-registration-store';
 import { VoiceReturnBanner } from '../voice/VoiceEntry';
@@ -299,9 +300,14 @@ export function useDocPicker(uploadNow: boolean) {
     type: ApiEvidenceType,
     allowPdf = true,
     target: { slot: string; label: string } = { slot: type, label: EVIDENCE_LABELS[type] },
-  ) => {
+  ) => accept(await pick(target.label, allowPdf), type, target);
+
+  /** A portrait taken there and then with the front camera: no library, no sheet. */
+  const takeSelfie = async (type: ApiEvidenceType) =>
+    accept(await pickFile('camera', { frontCamera: true }).catch(() => null), type, { slot: type, label: EVIDENCE_LABELS[type] });
+
+  const accept = async (file: PickedFile | null, type: ApiEvidenceType, target: { slot: string; label: string }) => {
     const { slot, label } = target;
-    const file: PickedFile | null = await pick(label, allowPdf);
     if (!file) return;
     const problem = evidenceFileProblem(file);
     if (problem) {
@@ -321,5 +327,5 @@ export function useDocPicker(uploadNow: boolean) {
       setState((s) => ({ ...s, [slot]: 'error' }));
     }
   };
-  return { choose, state, error, setError, sheet };
+  return { choose, takeSelfie, state, error, setError, sheet };
 }
