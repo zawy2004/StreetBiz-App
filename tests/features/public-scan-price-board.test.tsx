@@ -13,7 +13,7 @@ jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
   useLocalSearchParams: () => ({}),
 }));
-// No camera under Jest: the permission is not granted yet, so the paste box is the way in.
+// No camera under Jest: the permission is not granted yet, so the typed code is the way in.
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
   useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
@@ -69,7 +69,9 @@ function renderScan() {
 }
 
 async function check(text: string) {
-  await fireEvent.changeText(screen.getByLabelText('Hoặc dán mã giấy phép'), text);
+  // The full-screen scanner keeps the paste box behind "Nhập mã".
+  await fireEvent.press(screen.getByRole('button', { name: 'Nhập mã' }));
+  await fireEvent.changeText(screen.getByLabelText('Mã giấy phép'), text);
   await fireEvent.press(screen.getByText('Kiểm tra'));
 }
 
