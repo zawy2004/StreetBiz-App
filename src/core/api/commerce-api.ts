@@ -67,6 +67,24 @@ export type ServiceArea = {
 
 export type MarketplaceCategory = { categoryId: number; categoryName: string; itemCount: number };
 
+/** REV-03: why a storefront or dish is reported; the server turns the code into the moderator's text. */
+export type ContentReportReason = 'MISLEADING' | 'INAPPROPRIATE' | 'UNSAFE_OR_ILLEGAL' | 'COUNTERFEIT' | 'OTHER';
+export type ContentReportInput = { reasonCode: ContentReportReason; detail?: string | null };
+export type ContentReportReceipt = { reportId: number; status: string };
+
+/** AIP-04: what reviewers keep saying about a stall. Shown only when `available`. */
+export type ReviewSummary = {
+  available: boolean;
+  reason: 'NOT_ENOUGH_REVIEWS' | 'UNAVAILABLE' | 'DISABLED' | null;
+  reviewCount: number;
+  requiredCount: number;
+  summary: string | null;
+  positives: string[];
+  negatives: string[];
+  generatedAt: string | null;
+  disclaimer: string;
+};
+
 export type StorefrontSort = 'distance' | 'rating' | 'name';
 export type MenuItemSort = 'name' | 'price_asc' | 'price_desc';
 
@@ -225,6 +243,14 @@ export const commerceApi = {
   },
   menuItem: (menuItemId: string | number) =>
     apiGet<MarketplaceMenuItem>(`/marketplace/menu-items/${menuItemId}`),
+
+  /** 409 when this account already reported it, 429 past 10 reports an hour. */
+  reportStorefront: (storefrontId: number, input: ContentReportInput) =>
+    apiPost<ContentReportReceipt>(`/marketplace/storefronts/${storefrontId}/reports`, input),
+  reportMenuItem: (menuItemId: number, input: ContentReportInput) =>
+    apiPost<ContentReportReceipt>(`/marketplace/menu-items/${menuItemId}/reports`, input),
+  reviewSummary: (storefrontId: number) =>
+    apiGet<ReviewSummary>(`/ai/storefronts/${storefrontId}/review-summary`),
 
   serviceAreas: (position?: GeoPoint) =>
     apiGet<ServiceArea[]>(`/marketplace/service-areas${queryString(positionParams(position))}`),

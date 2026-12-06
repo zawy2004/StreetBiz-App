@@ -19,6 +19,7 @@ export default function AccountTab() {
         <ListRow title="Cửa hàng & thực đơn" subtitle="Gian hàng, món bán, doanh thu" icon={{ sf: 'storefront.fill', md: 'storefront' }} onPress={() => go('/vendor/home/store')} />
         <ListRow title="Thuế & doanh thu" subtitle="Ngưỡng chịu thuế, sổ doanh thu, kê khai" icon={{ sf: 'percent', md: 'percent' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/vendor/finance/tax')} />
         <ListRow title="Tài khoản nhận tiền" subtitle="Kết nối payOS để khách trả trước tiền món" icon={{ sf: 'building.columns.fill', md: 'account_balance' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/vendor/finance/payout-account')} />
+        <ListRow title="Hoàn tiền cho khách" subtitle="Đơn payOS bị huỷ, từ chối: bạn tự chuyển trả" icon={{ sf: 'arrow.uturn.backward.circle.fill', md: 'currency_exchange' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/vendor/orders/refunds')} />
         <ListRow title="Giấy ATTP" subtitle="An toàn thực phẩm cho món bán" icon={{ sf: 'checkmark.shield.fill', md: 'verified_user' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/vendor/home/store/food-safety')} />
         <ListRow title="Hướng dẫn bắt đầu" subtitle="6 bước từ hồ sơ tới bán hàng" icon={{ sf: 'map.fill', md: 'map' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/vendor/home/onboarding')} />
       </ListGroup>
