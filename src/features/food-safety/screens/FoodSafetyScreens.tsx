@@ -9,7 +9,7 @@ import { Button } from '@/components/common/Button';
 import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { KerbStrip } from '@/components/common/KerbStrip';
-import { ProtectedFileTile } from '@/components/common/ProtectedFile';
+import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
@@ -305,6 +305,7 @@ export function FoodSafetyApplyScreen() {
   const [evidenceType, setEvidenceType] = useState<FoodSafetyEvidenceType>('APPLICATION_FORM');
   const [fileError, setFileError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<'pdf' | 'docx' | null>(null);
 
   const upload = useMutation({
     mutationFn: ({ file }: { file: PickedFile; type: FoodSafetyEvidenceType }) => vendorRegistrationApi.uploadEvidenceFile(file),
@@ -387,6 +388,16 @@ export function FoodSafetyApplyScreen() {
     submit.mutate();
   };
   const haveTypes = new Set(attachments.map((a) => a.evidenceType));
+  // The application form, prefilled for this stall and the dishes picked so far.
+  const openForm = async (format: 'pdf' | 'docx') => {
+    setDownloading(format);
+    await shareProtectedFile(
+      foodSafetyApi.applicationFormPath(storeId!, [...selected], format),
+      `DonDeNghiATTP_${storeId}.${format}`,
+      format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    setDownloading(null);
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -487,8 +498,36 @@ export function FoodSafetyApplyScreen() {
                   {FOOD_SAFETY_EVIDENCE_LABELS[t]}
                 </Text>
                 <Text style={[text.footnote, { color: colors.muted }]}>{FOOD_SAFETY_EVIDENCE_HINTS[t]}</Text>
+                {t === 'APPLICATION_FORM' ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 4 }}>
+                    {(['pdf', 'docx'] as const).map((format) => (
+                      <Pressable
+                        key={format}
+                        onPress={() => void openForm(format)}
+                        disabled={downloading !== null}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, opacity: downloading !== null ? 0.6 : 1 }}
+                      >
+                        <Icon sf="arrow.down.doc" md="download" size={15} color={colors.primary} />
+                        <Text style={[text.footnote, { color: colors.primary, fontFamily: fonts.bold }]}>
+                          {downloading === format ? 'Đang tải…' : `Tải mẫu đơn (${format === 'pdf' ? 'PDF' : 'Word'})`}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             </View>
+          ))}
+        </View>
+        <View accessibilityLabel="Cách đính kèm giấy tờ" style={{ gap: 2, padding: 12, borderRadius: radius.control, backgroundColor: colors.sunken }}>
+          {[
+            '1. Chọn loại giấy tờ bên dưới (hệ thống tự chọn giấy còn thiếu).',
+            '2. Bấm "Thêm" và chọn ảnh chụp hoặc file PDF của đúng giấy đó.',
+            '3. Lặp lại đến khi đủ 5 giấy bắt buộc; giấy sức khỏe và tập huấn thêm một bản cho mỗi người.',
+          ].map((step) => (
+            <Text key={step} style={[text.footnote, { color: colors.ink }]}>{step}</Text>
           ))}
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
