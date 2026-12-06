@@ -161,9 +161,13 @@ export type WardHouseholdMember = {
 /** A server-recorded eKYC check. Scores are written where they are computed, never sent by
  * the applicant's browser, so a client cannot claim a similarity it did not get. */
 export type WardKycCheck = {
-  checkType: 'ID_CARD_OCR' | 'FACE_MATCH';
+  /** FACE_MATCH only on registrations checked before the switch to liveness. */
+  checkType: 'ID_CARD_OCR' | 'LIVENESS' | 'FACE_MATCH';
+  /** Who answered, e.g. "VNPT eKYC" or "Gemini Vision" (older rows name an earlier provider). */
   provider: string;
+  /** LIVENESS: a live person. FACE_MATCH: the faces match. */
   isMatch: boolean | null;
+  /** LIVENESS: VNPT's raw liveness_prob, high on failures too, so never shown as a score. FACE_MATCH: similarity. */
   similarityPercent: number | null;
   confidencePercent: number | null;
   warnings: string | null;
