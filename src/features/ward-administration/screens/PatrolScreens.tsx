@@ -16,6 +16,7 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { useFilePicker } from '@/components/forms/FileSourceSheet';
+import { DateField } from '@/components/forms/DateField';
 import { TextField } from '@/components/forms/TextField';
 import { QrScanner, ScannerPanel } from '@/components/scan/QrScanner';
 import { Screen } from '@/components/layout/Screen';
@@ -38,9 +39,22 @@ import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/for
 import { GeofenceDrift } from '../components/GeofenceDrift';
 import { PatrolHeatmap } from '../components/PatrolHeatmap';
 import { AiSuggestionCard } from '../components/ReviewParts';
+import { ConfiscationChoice, ExhibitDraftRows, ExhibitRow, SuspensionTermPicker } from '../components/SanctionParts';
 import { ViolationTargetPicker, type PickedTarget } from '../components/ViolationTargetPicker';
+import { EMPTY_EXHIBIT, HOLD_EXTENSION_OPTIONS, calendarDay, exhibitFromDraft, extensionLimit, parseSuspensionMonths, suspensionFrame, type ExhibitDraft } from '../sanction-form-utils';
 import { daysUntil, parseFineBracket, vnDateOf } from '../violation-utils';
-import { complianceApi, violationTypeLabels, wardApi, type InspectPermitResult, type WardViolationDetail } from '../ward-api';
+import { complianceApi, violationTypeLabels, wardApi, type ExhibitHoldExtensionGround, type InspectPermitResult, type SanctionForm, type ViolationExhibitInput, type WardViolationDetail } from '../ward-api';
+
+/** Every drafted exhibit as the API takes it, or the first problem in words. */
+function exhibitInputs(drafts: ExhibitDraft[]): ViolationExhibitInput[] | string {
+  const inputs: ViolationExhibitInput[] = [];
+  for (const [i, draft] of drafts.entries()) {
+    const input = exhibitFromDraft(draft);
+    if (typeof input === 'string') return `Tang vật ${i + 1}: ${input}`;
+    inputs.push(input);
+  }
+  return inputs;
+}
 
 const go = (href: string) => router.push(href as Href);
 
@@ -331,19 +345,25 @@ export function PermitActionScreen() {
   const words = PERMIT_ACTIONS[action];
   const [reason, setReason] = useState('');
   const [threshold, setThreshold] = useState(false);
+  // The ward suspends the permit it issued (a management measure, not the tước-giấy-phép sanction
+  // of Điều 25 Luật XLVPHC, which only a sanction decision imposes): 1 to 24 months, or '' to
+  // leave it open until reinstated.
+  const [months, setMonths] = useState('');
+  const term = action === 'SUSPEND' ? (parseSuspensionMonths(months) ?? undefined) : undefined;
+  const termInvalid = action === 'SUSPEND' && months.trim() !== '' && term === undefined;
   const submit = useMutation({
-    mutationFn: () => complianceApi.permitAction(Number(permitId), action, reason.trim(), threshold),
+    mutationFn: () => complianceApi.permitAction(Number(permitId), action, reason.trim(), threshold, term),
     onSuccess: async () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      showToast(words.done);
+      showToast(term ? `${words.done} trong ${term} tháng` : words.done);
       await cache.invalidateQueries({ queryKey: ['ward'] });
       router.back();
     },
     onError: (e) => showToast(errorMessage(e), 'error'),
   });
-  const ok = reason.trim().length >= 5 && reason.trim().length <= 500;
+  const ok = reason.trim().length >= 5 && reason.trim().length <= 500 && !termInvalid;
   const confirm = () =>
-    Alert.alert(words.ask, `Giấy phép #${permitId} ${words.effect}. Hộ kinh doanh được thông báo.`, [
+    Alert.alert(words.ask, `Giấy phép #${permitId} ${words.effect}${term ? ` trong ${term} tháng, rồi tự có hiệu lực trở lại` : ''}. Hộ kinh doanh được thông báo.`, [
       { text: 'Quay lại', style: 'cancel' },
       { text: words.short, style: action === 'REINSTATE' ? 'default' : 'destructive', onPress: () => submit.mutate() },
     ]);
@@ -372,6 +392,12 @@ export function PermitActionScreen() {
         title={words.title}
         detail={words.detail}
       />
+      {action === 'SUSPEND' ? (
+        <>
+          <Heading title="Thời hạn đình chỉ" note="Biện pháp của phường với tư cách cơ quan cấp phép, từ 1 đến 24 tháng. Tước quyền sử dụng giấy phép (Điều 25 Luật XLVPHC) chỉ áp dụng bằng quyết định xử phạt." />
+          <SuspensionTermPicker value={months} onChange={setMonths} allowNone />
+        </>
+      ) : null}
       <Heading title="Lý do xử lý" />
       <TextField label="Lý do xử lý" value={reason} onChangeText={(v) => setReason(v.slice(0, 500))} multiline placeholder="Bắt buộc, 5–500 ký tự" hint={`${reason.trim().length}/500 ký tự`} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -428,6 +454,8 @@ export function RecordViolationScreen() {
   const description = typedDescription ?? (report ? violationDescriptionFromReport(report) : '');
   const [photo, setPhoto] = useState<PickedFile | null>(null);
   const [containment, setContainment] = useState('');
+  // Tang vật held at the scene (mục 9 of Mẫu 01); none is the usual case.
+  const [exhibits, setExhibits] = useState<ExhibitDraft[]>([]);
   const [witness, setWitness] = useState({ name: '', role: 'WITNESS' as (typeof WITNESS_ROLES)[number]['key'], occupation: '', address: '' });
   const [explanationRequired, setExplanationRequired] = useState(false);
   const [explanationMethod, setExplanationMethod] = useState<'DIRECT' | 'WRITTEN'>('WRITTEN');
@@ -443,7 +471,7 @@ export function RecordViolationScreen() {
   const contractId = pickedHousehold?.slot?.contractId ?? (params.contractId ? Number(params.contractId) : undefined);
 
   const submit = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (held: ViolationExhibitInput[]) => {
       const evidence = photo ? await complianceApi.uploadEvidence(photo) : undefined;
       return complianceApi.recordViolation({
         contractId,
@@ -461,6 +489,7 @@ export function RecordViolationScreen() {
         containmentMeasures: containment.trim() || undefined,
         explanationRequired,
         explanationMethod: explanationRequired ? explanationMethod : undefined,
+        exhibits: held.length ? held : undefined,
       });
     },
     onSuccess: (v) => {
@@ -479,7 +508,9 @@ export function RecordViolationScreen() {
     if (!vendorId && !slotId && !picked) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
     if (!chosenType) return showToast('Chọn hành vi vi phạm.', 'error');
     if (!description.trim()) return showToast('Mô tả hành vi tại hiện trường.', 'error');
-    submit.mutate();
+    const held = exhibitInputs(exhibits);
+    if (typeof held === 'string') return showToast(held, 'error');
+    submit.mutate(held);
   };
 
   // From a report: wait for it, and never raise a second record from a closed one.
@@ -598,6 +629,9 @@ export function RecordViolationScreen() {
         </Pressable>
         <TextField label="Biện pháp ngăn chặn" optional value={containment} onChangeText={setContainment} multiline placeholder="VD: Yêu cầu thu dọn ngay" />
 
+        <Heading title="Tang vật tạm giữ" note="Nếu có. Ghi vào mục 9 của biên bản; quyết định xử phạt sẽ tịch thu hoặc trả lại." />
+        <ExhibitDraftRows items={exhibits} onChange={setExhibits} />
+
         <Heading title="Người chứng kiến" note="Khi người vi phạm không ký." />
         <Panel>
           <TextField label="Họ tên" optional value={witness.name} onChangeText={(v) => setWitness({ ...witness, name: v })} />
@@ -626,7 +660,7 @@ type ViolationStage = 'OPEN' | 'DECIDED' | 'ALL';
 /** The `status` filter of GET /ward/violations for each tab: pending, any decided penalty, or everything. */
 const VIOLATION_STAGE_STATUSES: Record<ViolationStage, string | undefined> = {
   OPEN: 'PENDING_SANCTION',
-  DECIDED: 'UNPAID,PAID,WAIVED,CANCELLED',
+  DECIDED: 'UNPAID,PAID,WARNED,WAIVED,CANCELLED',
   ALL: undefined,
 };
 
@@ -682,7 +716,7 @@ export function ViolationsListScreen() {
                   <Text style={[text.callout, { fontFamily: fonts.semibold, color: colors.onDanger }]}>{v.violationTypeName}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <StatusPill label={s.label} tone={s.tone} />
-                    {v.penaltyAmount != null ? <Text style={[sign.price, tabular, { color: colors.ink }]}>{formatVnd(v.penaltyAmount)}</Text> : null}
+                    {v.penaltyAmount != null && v.status !== 'WARNED' ? <Text style={[sign.price, tabular, { color: colors.ink }]}>{formatVnd(v.penaltyAmount)}</Text> : null}
                   </View>
                   <Text style={[text.footnote, tabular, { color: colors.muted }]}>{`${formatVietnamDateTime(v.recordedAt)}, ${v.recordedByName}`}</Text>
                 </View>
@@ -720,7 +754,59 @@ export function ViolationDetailScreen() {
   const [fineReason, setFineReason] = useState('');
   const [early, setEarly] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
+  // Điều 21 Luật XLVPHC: a warning or a fine, plus tước quyền sử dụng giấy phép (Điều 25) and
+  // confiscation of held exhibits (Điều 26) -- each only where the rate row says the decree provides it.
+  const [form, setForm] = useState<SanctionForm>('FINE');
+  const [warningReason, setWarningReason] = useState('');
+  const [suspend, setSuspend] = useState(false);
+  const [months, setMonths] = useState('');
+  const [suspensionReason, setSuspensionReason] = useState('');
+  const [confiscated, setConfiscated] = useState<number[]>([]);
+  const [intentional, setIntentional] = useState(false);
+  const [newExhibit, setNewExhibit] = useState<ExhibitDraft | null>(null);
+  // One open action on one exhibit at a time: give it back, decide its hold, or extend it.
+  const [exhibitForm, setExhibitForm] = useState<{ id: number; kind: 'return' | 'decide' | 'extend' } | null>(null);
+  const [returnNote, setReturnNote] = useState('');
+  const [holdNumber, setHoldNumber] = useState('');
+  const [extendGround, setExtendGround] = useState<ExhibitHoldExtensionGround>('EXPLANATION_OR_VERIFICATION');
+  const [extendUntil, setExtendUntil] = useState('');
+  const warning = form === 'WARNING';
   const apply = (next: WardViolationDetail) => cache.setQueryData(key, next);
+  const openExhibitForm = (id: number, kind: 'return' | 'decide' | 'extend') => {
+    setExhibitForm({ id, kind });
+    setReturnNote('');
+    setHoldNumber('');
+    setExtendUntil('');
+  };
+  type ExhibitJob =
+    | { add: ViolationExhibitInput }
+    | { returnId: number; note: string }
+    | { decideId: number; number: string }
+    | { extendId: number; ground: ExhibitHoldExtensionGround; until: string; number: string; reason: string };
+  const exhibitAct = useMutation({
+    mutationFn: (job: ExhibitJob) =>
+      'add' in job
+        ? complianceApi.addExhibit(violationId, job.add)
+        : 'returnId' in job
+          ? complianceApi.returnExhibit(violationId, job.returnId, job.note)
+          : 'decideId' in job
+            ? complianceApi.decideExhibitHold(violationId, job.number, [job.decideId])
+            : complianceApi.extendExhibitHold(violationId, { exhibitIds: [job.extendId], ground: job.ground, until: job.until, decisionNumber: job.number, reason: job.reason }),
+    onSuccess: (next, job) => {
+      apply(next);
+      setExhibitForm(null);
+      if ('add' in job) {
+        setNewExhibit(null);
+        showToast('Đã ghi nhận tạm giữ tang vật');
+      } else if ('returnId' in job) {
+        setConfiscated((ids) => ids.filter((id) => id !== job.returnId));
+        showToast('Đã trả lại tang vật');
+      } else {
+        showToast('decideId' in job ? 'Đã ra quyết định tạm giữ' : 'Đã kéo dài thời hạn tạm giữ');
+      }
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
   const act = useMutation({
     mutationFn: async (kind: 'explain' | 'deliver' | 'refuse' | 'sanction') => {
       const d = detail.data!;
@@ -730,16 +816,29 @@ export function ViolationDetailScreen() {
       // Same default as the form shows: the first in-force rate of this type with a legal basis.
       const own = (rates.data ?? []).filter((r) => r.violationType === d.violationType && r.legalBasis);
       const rate = own.find((r) => r.scheduleId === (scheduleId ?? own[0]?.scheduleId));
-      const moved = fine ? Number(fine) : null;
+      // A warning has no amount, so a moved fine never goes with it.
+      const moved = fine && !warning ? Number(fine) : null;
+      const held = (d.exhibits ?? []).some((e) => e.status === 'HELD');
+      const rateFrame = suspensionFrame(rate);
+      const term = suspend && rateFrame ? parseSuspensionMonths(months, rateFrame) : null;
+      const taking = rate?.allowsConfiscation ? confiscated : [];
+      const extras = {
+        sanctionForm: form,
+        warningReason: warning ? warningReason.trim() : undefined,
+        permitSuspensionMonths: term ?? undefined,
+        permitSuspensionReason: term != null && term !== rateFrame?.middle ? suspensionReason.trim() : undefined,
+        confiscatedExhibitIds: held ? taking : undefined,
+        confiscationIntentional: taking.length > 0 ? true : undefined,
+      };
       return moved != null && rate && moved !== rate.penaltyAmount
-        ? complianceApi.sanctionViolation(d.violationId, rate.scheduleId, decisionNumber.trim(), notes.trim() || undefined, early, { amount: moved, reason: fineReason.trim() })
-        : complianceApi.sanctionViolation(d.violationId, rate!.scheduleId, decisionNumber.trim(), notes.trim() || undefined, early);
+        ? complianceApi.sanctionViolation(d.violationId, rate.scheduleId, decisionNumber.trim(), notes.trim() || undefined, early, { amount: moved, reason: fineReason.trim() }, extras)
+        : complianceApi.sanctionViolation(d.violationId, rate!.scheduleId, decisionNumber.trim(), notes.trim() || undefined, early, undefined, extras);
     },
     onSuccess: (next, kind) => {
       apply(next);
       void cache.invalidateQueries({ queryKey: ['ward', 'violations'] });
       setBlocked(null);
-      showToast(kind === 'sanction' ? 'Đã ban hành quyết định xử phạt' : kind === 'explain' ? 'Đã ghi nhận giải trình' : kind === 'deliver' ? 'Đã ghi nhận giao biên bản' : 'Đã ghi nhận từ chối nhận biên bản');
+      showToast(kind === 'sanction' ? (warning ? 'Đã ban hành quyết định xử phạt hình thức cảnh cáo' : 'Đã ban hành quyết định xử phạt') : kind === 'explain' ? 'Đã ghi nhận giải trình' : kind === 'deliver' ? 'Đã ghi nhận giao biên bản' : 'Đã ghi nhận từ chối nhận biên bản');
     },
     onError: (e, kind) => {
       const m = errorMessage(e);
@@ -775,16 +874,33 @@ export function ViolationDetailScreen() {
   const aiRate = ownRates.find((r) => r.scheduleId === d.aiSuggestion?.penaltyScheduleId);
   const bracket = parseFineBracket(chosen?.legalBasis);
   const authority = me.data?.sanctionAuthorityTitle;
+  // What the decree provides for this behaviour, as the rate row records it (Điều 22, 25, 26).
+  const warningAllowed = Boolean(chosen?.allowsWarning || d.violatorIsMinorForWarning);
+  const frame = suspensionFrame(chosen);
+  const confiscationAllowed = Boolean(chosen?.allowsConfiscation);
+  const heldNow = (d.exhibits ?? []).filter((e) => e.status === 'HELD');
   const explainDays = d.explanationDeadlineAt ? daysUntil(d.explanationDeadlineAt) : null;
   const sanction = () => {
     if (!decisionNumber.trim()) return showToast('Nhập số quyết định xử phạt.', 'error');
     if (!chosen) return showToast('Hành vi này chưa có mức phạt có căn cứ pháp lý hiệu lực. Cấu hình Khung mức phạt trước.', 'error');
-    if (fine) {
+    if (warning && !warningAllowed) return showToast('Điều khoản đã dẫn không quy định hình thức cảnh cáo cho hành vi này.', 'error');
+    if (warning && !warningReason.trim()) return showToast('Nhập lý do áp dụng hình thức cảnh cáo.', 'error');
+    const term = suspend && frame ? parseSuspensionMonths(months, frame) : null;
+    if (suspend && frame && term === null) return showToast(`Thời hạn tước quyền sử dụng giấy phép từ ${frame.min} đến ${frame.max} tháng.`, 'error');
+    if (term != null && frame && term !== frame.middle && !suspensionReason.trim()) return showToast(`Thời hạn khác mức trung bình (${frame.middle} tháng) phải ghi tình tiết giảm nhẹ hoặc tăng nặng.`, 'error');
+    if (confiscationAllowed && confiscated.length > 0 && !intentional) return showToast('Xác nhận vi phạm nghiêm trọng do lỗi cố ý trước khi tịch thu tang vật.', 'error');
+    if (fine && !warning) {
       const n = Number(fine);
       if (bracket && (n < bracket.min || n > bracket.max)) return showToast(`Mức phạt phải trong khung ${formatVnd(bracket.min)} – ${formatVnd(bracket.max)}.`, 'error');
       if (n !== chosen.penaltyAmount && !fineReason.trim()) return showToast('Nhập lý do khi đổi mức phạt.', 'error');
     }
-    Alert.alert('Ban hành quyết định xử phạt?', `${d.violationTypeName} · ${formatVnd(fine ? Number(fine) : chosen.penaltyAmount)}. Quyết định ký bằng tài khoản của bạn (${authority}).`, [
+    const parts = [
+      d.violationTypeName,
+      warning ? 'Cảnh cáo' : formatVnd(fine ? Number(fine) : chosen.penaltyAmount),
+      term ? `tước quyền sử dụng giấy phép ${term} tháng` : null,
+      confiscationAllowed && confiscated.length ? `tịch thu ${confiscated.length} tang vật` : null,
+    ].filter(Boolean);
+    Alert.alert('Ban hành quyết định xử phạt?', `${parts.join(' · ')}. Quyết định ký bằng tài khoản của bạn (${authority}).`, [
       { text: 'Quay lại', style: 'cancel' },
       { text: 'Ban hành', onPress: () => act.mutate('sanction') },
     ]);
@@ -821,7 +937,9 @@ export function ViolationDetailScreen() {
                 d.containmentMeasures ? { label: 'Ngăn chặn', value: d.containmentMeasures } : null,
                 d.witnessName ? { label: d.witnessRole === 'WARD_REPRESENTATIVE' ? 'Đại diện chính quyền' : 'Người chứng kiến', value: d.witnessName } : null,
                 { label: 'Vi phạm 90 ngày qua', value: String(d.recentViolationCount90Days) },
-                d.penaltyAmount != null ? { label: 'Mức phạt', value: formatVnd(d.penaltyAmount), emphasis: true } : null,
+                d.status === 'WARNED' ? { label: 'Hình thức', value: 'Cảnh cáo', emphasis: true } : d.penaltyAmount != null ? { label: 'Mức phạt', value: formatVnd(d.penaltyAmount), emphasis: true } : null,
+                d.warningReason ? { label: 'Lý do cảnh cáo', value: d.warningReason } : null,
+                d.permitSuspensionMonths ? { label: 'Tước quyền GP', value: `${d.permitSuspensionMonths} tháng${d.permitSuspendedUntil ? `, đến hết ${formatVietnamDate(d.permitSuspendedUntil)}` : ''}` } : null,
                 d.sanctionDecisionNumber ? { label: 'Quyết định số', value: d.sanctionDecisionNumber } : null,
                 d.signerName ? { label: 'Người ký', value: `${d.signerName}${d.signerTitle ? ` (${d.signerTitle})` : ''}` } : null,
               ]}
@@ -888,6 +1006,91 @@ export function ViolationDetailScreen() {
         )}
       </Panel>
 
+      {pending || (d.exhibits?.length ?? 0) > 0 ? (
+        <>
+          <Heading title="Tang vật tạm giữ" note={pending ? 'Quyết định xử phạt sẽ tịch thu hoặc trả lại từng tang vật đang giữ.' : undefined} />
+          <Panel>
+            {(d.exhibits ?? []).length === 0 ? <Text style={[text.footnote, { color: colors.muted }]}>Không tạm giữ tang vật nào.</Text> : null}
+            {(d.exhibits ?? []).map((e) => (
+              <ExhibitRow
+                key={e.exhibitId}
+                exhibit={e}
+                action={
+                  pending && e.status === 'HELD' ? (
+                    exhibitForm?.id === e.exhibitId ? (
+                      <View style={{ gap: 8 }}>
+                        {exhibitForm.kind === 'return' ? (
+                          <TextField label="Lý do trả lại" value={returnNote} onChangeText={(v) => setReturnNote(v.slice(0, 500))} placeholder="VD: Không phải tang vật của hành vi vi phạm" />
+                        ) : exhibitForm.kind === 'decide' ? (
+                          <TextField label="Số quyết định tạm giữ" value={holdNumber} onChangeText={(v) => setHoldNumber(v.slice(0, 50))} placeholder="VD: 01/QĐ-TGTV" />
+                        ) : (
+                          <>
+                            <View style={{ gap: 6 }}>
+                              {HOLD_EXTENSION_OPTIONS.map((o) => (
+                                <Chip key={o.value} label={o.label} accessibilityRole="radio" selected={extendGround === o.value} onPress={() => setExtendGround(o.value)} />
+                              ))}
+                            </View>
+                            <DateField
+                              label="Tạm giữ đến hết ngày"
+                              value={extendUntil}
+                              onChange={setExtendUntil}
+                              hint={`Không quá ${calendarDay(extensionLimit(e.heldAt, extendGround === 'COMPLEX' ? 2 : 1))} (kể từ ngày tạm giữ).`}
+                            />
+                            <TextField label="Số quyết định kéo dài" value={holdNumber} onChangeText={(v) => setHoldNumber(v.slice(0, 50))} />
+                            <TextField label="Lý do kéo dài" value={returnNote} onChangeText={(v) => setReturnNote(v.slice(0, 500))} multiline />
+                          </>
+                        )}
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <View style={{ flex: 1 }}>
+                            <Button label="Huỷ" variant="secondary" onPress={() => setExhibitForm(null)} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            {exhibitForm.kind === 'return' ? (
+                              <Button label="Xác nhận trả lại" variant="primary" loading={exhibitAct.isPending} disabled={!returnNote.trim() || exhibitAct.isPending} onPress={() => exhibitAct.mutate({ returnId: e.exhibitId, note: returnNote.trim() })} />
+                            ) : exhibitForm.kind === 'decide' ? (
+                              <Button label="Xác nhận quyết định" variant="primary" loading={exhibitAct.isPending} disabled={!holdNumber.trim() || exhibitAct.isPending} onPress={() => exhibitAct.mutate({ decideId: e.exhibitId, number: holdNumber.trim() })} />
+                            ) : (
+                              <Button label="Xác nhận kéo dài" variant="primary" loading={exhibitAct.isPending} disabled={!extendUntil || !holdNumber.trim() || !returnNote.trim() || exhibitAct.isPending} onPress={() => exhibitAct.mutate({ extendId: e.exhibitId, ground: extendGround, until: extendUntil, number: holdNumber.trim(), reason: returnNote.trim() })} />
+                            )}
+                          </View>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        {authority && !e.holdDecisionNumber && !e.holdDecisionOverdue ? <Chip label="Ra quyết định tạm giữ" onPress={() => openExhibitForm(e.exhibitId, 'decide')} /> : null}
+                        {authority && e.holdDecisionNumber && !e.holdExpired ? <Chip label="Kéo dài thời hạn tạm giữ" onPress={() => openExhibitForm(e.exhibitId, 'extend')} /> : null}
+                        <Chip label="Trả lại trước khi ra quyết định" onPress={() => openExhibitForm(e.exhibitId, 'return')} />
+                      </View>
+                    )
+                  ) : null
+                }
+              />
+            ))}
+            {pending ? (
+              newExhibit ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={[text.caption, { color: colors.muted }]}>Tang vật tạm giữ sau khi lập biên bản có biên bản tạm giữ riêng, lập 02 bản, giao người vi phạm 01 bản.</Text>
+                  <ExhibitDraftRows items={[newExhibit]} later onChange={(items) => setNewExhibit(items[0] ?? null)} />
+                  <Button
+                    label="Ghi nhận tạm giữ"
+                    variant="secondary"
+                    loading={exhibitAct.isPending}
+                    disabled={exhibitAct.isPending}
+                    onPress={() => {
+                      const input = exhibitFromDraft(newExhibit, true);
+                      if (typeof input === 'string') return showToast(input, 'error');
+                      exhibitAct.mutate({ add: input });
+                    }}
+                  />
+                </View>
+              ) : (
+                <Chip label="Tạm giữ thêm tang vật" icon={{ sf: 'plus', md: 'add' }} onPress={() => setNewExhibit({ ...EMPTY_EXHIBIT })} />
+              )
+            ) : null}
+          </Panel>
+        </>
+      ) : null}
+
       {d.aiSuggestion ? (
         <AiSuggestionCard title="Gợi ý căn cứ xử phạt" aiLogId={d.aiSuggestion.isAiGenerated ? d.aiSuggestion.aiLogId : null}>
           <Text style={[text.footnote, { color: colors.ink }]}>{d.aiSuggestion.hanhViViPham}</Text>
@@ -922,6 +1125,29 @@ export function ViolationDetailScreen() {
                   <Icon sf="signature" md="draw" size={16} color={colors.sign} />
                   <Text style={[text.footnote, { flex: 1, fontFamily: fonts.semibold, color: colors.sign }]}>Ký với tư cách: {authority}</Text>
                 </View>
+                {warningAllowed ? (
+                  <Segments<SanctionForm>
+                    value={form}
+                    onChange={setForm}
+                    options={[
+                      { key: 'FINE', label: 'Phạt tiền' },
+                      { key: 'WARNING', label: 'Cảnh cáo' },
+                    ]}
+                  />
+                ) : (
+                  <Text style={[text.footnote, { color: colors.muted }]}>Hình thức xử phạt chính: phạt tiền. Điều khoản đã dẫn không quy định cảnh cáo cho hành vi này.</Text>
+                )}
+                {d.violatorIsMinorForWarning ? <Text style={[text.footnote, { color: colors.muted }]}>Người vi phạm từ đủ 14 đến dưới 16 tuổi vào ngày vi phạm: được áp dụng cảnh cáo (Điều 22 Luật XLVPHC).</Text> : null}
+                {warning ? (
+                  <TextField
+                    label="Lý do áp dụng cảnh cáo"
+                    value={warningReason}
+                    onChangeText={(v) => setWarningReason(v.slice(0, 500))}
+                    multiline
+                    hint="Điều 22 Luật XLVPHC: vi phạm nhỏ, lần đầu, có tình tiết giảm nhẹ. Không phải nộp tiền phạt."
+                    placeholder="VD: Vi phạm lần đầu, đã tự khắc phục tại chỗ"
+                  />
+                ) : null}
                 {rates.isPending ? <ListSkeleton rows={1} height={64} /> : ownRates.length === 0 ? <Banner tone="warning">Hành vi này chưa có mức phạt có căn cứ pháp lý hiệu lực ngày {formatVietnamDate(d.recordedAt)}.</Banner> : null}
                 {ownRates.map((r) => {
                   const on = r.scheduleId === chosen?.scheduleId;
@@ -938,11 +1164,42 @@ export function ViolationDetailScreen() {
                   );
                 })}
                 <TextField label="Số quyết định" value={decisionNumber} onChangeText={setDecisionNumber} placeholder={`VD: 01/QĐ-XPHC-${new Date().getFullYear()}`} />
-                {bracket ? (
+                {bracket && !warning ? (
                   <>
                     <TextField label="Mức phạt khác (trong khung)" optional value={fine} onChangeText={(v) => setFine(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" hint={`Khung ${formatVnd(bracket.min)} – ${formatVnd(bracket.max)}`} />
                     {fine && chosen && Number(fine) !== chosen.penaltyAmount ? <TextField label="Lý do đổi mức phạt" value={fineReason} onChangeText={setFineReason} multiline placeholder="Tình tiết giảm nhẹ / tăng nặng" /> : null}
                   </>
+                ) : null}
+                {d.contractId && frame ? (
+                  <>
+                    <Checkbox
+                      checked={suspend}
+                      onChange={(on) => {
+                        setSuspend(on);
+                        // Điều 25 khoản 2: the term starts at the middle of the frame.
+                        setMonths(on ? String(frame.middle) : '');
+                        setSuspensionReason('');
+                      }}
+                    >
+                      <Text style={[text.footnote, { color: colors.ink }]}>{`Hình thức bổ sung: tước quyền sử dụng giấy phép sử dụng hè phố có thời hạn (khung ${frame.min} - ${frame.max} tháng)`}</Text>
+                    </Checkbox>
+                    {suspend ? <SuspensionTermPicker value={months} onChange={setMonths} frame={frame} /> : null}
+                    {suspend && months.trim() !== '' && Number(months) !== frame.middle ? (
+                      <TextField label="Tình tiết giảm nhẹ/tăng nặng" value={suspensionReason} onChangeText={(v) => setSuspensionReason(v.slice(0, 500))} multiline hint={`Mức trung bình của khung là ${frame.middle} tháng; thời hạn khác phải nêu lý do.`} />
+                    ) : null}
+                  </>
+                ) : null}
+                {heldNow.length > 0 && confiscationAllowed ? (
+                  <>
+                    <ConfiscationChoice exhibits={heldNow} confiscated={confiscated} onChange={setConfiscated} />
+                    {confiscated.length > 0 ? (
+                      <Checkbox checked={intentional} onChange={setIntentional}>
+                        <Text style={[text.footnote, { color: colors.ink }]}>Xác nhận vi phạm là nghiêm trọng và do lỗi cố ý (Điều 26 Luật XLVPHC)</Text>
+                      </Checkbox>
+                    ) : null}
+                  </>
+                ) : heldNow.length > 0 ? (
+                  <Text style={[text.footnote, { color: colors.muted }]}>Điều khoản đã dẫn không quy định tịch thu tang vật: quyết định trả lại toàn bộ tang vật đang tạm giữ.</Text>
                 ) : null}
                 <TextField label="Ghi chú" optional value={notes} onChangeText={setNotes} multiline />
                 {blocked ? (

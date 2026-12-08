@@ -18,6 +18,7 @@ import { Screen } from '@/components/layout/Screen';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { StatusPill } from '@/components/status/StatusPill';
 import { errorMessage } from '@/core/api';
+import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { env } from '@/core/config/env';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Plate } from '@/ui';
@@ -590,18 +591,40 @@ export function PenaltyRateScreen() {
   const type: WardPenaltyType | undefined = overview.data?.find((t) => t.violationType === violationType);
   const today = todayVn();
   const [f, setF] = useState({ documentRef: '', article: '', clause: '', point: '', behavior: '', min: '', max: '', effectiveFrom: today });
+  // What the cited provision allows besides the fine, read from the decree (all off by default).
+  const [opts, setOpts] = useState<{ warning: boolean; suspension: boolean; minMonths: string; maxMonths: string; confiscation: boolean } | null>(null);
+  const current = type?.current;
+  const o = opts ?? {
+    warning: current?.allowsWarning ?? false,
+    suspension: current?.permitSuspensionMinMonths != null,
+    minMonths: current?.permitSuspensionMinMonths != null ? String(current.permitSuspensionMinMonths) : '',
+    maxMonths: current?.permitSuspensionMaxMonths != null ? String(current.permitSuspensionMaxMonths) : '',
+    confiscation: current?.allowsConfiscation ?? false,
+  };
+  const setO = (patch: Partial<typeof o>) => setOpts({ ...o, ...patch });
+  const minMonths = Number(o.minMonths);
+  const maxMonths = Number(o.maxMonths);
+  const frameError = !o.suspension
+    ? undefined
+    : !o.minMonths || !o.maxMonths
+      ? 'Nhập đủ khung thời hạn tước giấy phép.'
+      : minMonths < 1 || maxMonths > 24
+        ? 'Khung tước giấy phép từ 1 đến 24 tháng.'
+        : maxMonths < minMonths
+          ? 'Thời hạn tối đa không được nhỏ hơn thời hạn tối thiểu.'
+          : undefined;
   const min = Number(f.min);
   const max = Number(f.max);
   const bracketError = f.min && f.max && max < min ? 'Mức tối đa không nhỏ hơn mức tối thiểu.' : undefined;
   const midpoint = f.min && f.max && !bracketError ? Math.floor((min + max) / 2) : null;
-  const ready = f.documentRef.trim() && f.article.trim() && f.clause.trim() && f.behavior.trim() && midpoint != null && f.effectiveFrom >= today;
+  const ready = f.documentRef.trim() && f.article.trim() && f.clause.trim() && f.behavior.trim() && midpoint != null && !frameError && f.effectiveFrom >= today;
   const refresh = () => {
     void cache.invalidateQueries({ queryKey: ['ward', 'penalty-overview'] });
     void cache.invalidateQueries({ queryKey: ['ward', 'penalty-history', violationType] });
     void cache.invalidateQueries({ queryKey: ['ward', 'penalty-schedules'] });
   };
   const save = useMutation({
-    mutationFn: () => wardConfigApi.setPenaltyRate({ violationType: violationType!, documentRef: f.documentRef.trim(), article: f.article.trim(), clause: f.clause.trim(), point: f.point.trim() || null, behavior: f.behavior.trim(), bracketMin: min, bracketMax: max, effectiveFrom: f.effectiveFrom, expectedCurrentScheduleId: type?.current && !type.current.effectiveTo ? type.current.scheduleId : null }),
+    mutationFn: () => wardConfigApi.setPenaltyRate({ violationType: violationType!, documentRef: f.documentRef.trim(), article: f.article.trim(), clause: f.clause.trim(), point: f.point.trim() || null, behavior: f.behavior.trim(), bracketMin: min, bracketMax: max, effectiveFrom: f.effectiveFrom, expectedCurrentScheduleId: type?.current && !type.current.effectiveTo ? type.current.scheduleId : null, allowsWarning: o.warning, permitSuspensionMinMonths: o.suspension ? minMonths : null, permitSuspensionMaxMonths: o.suspension ? maxMonths : null, allowsConfiscation: o.confiscation }),
     onSuccess: () => {
       refresh();
       showToast('Đã lưu mức phạt');
@@ -647,7 +670,23 @@ export function PenaltyRateScreen() {
             <Text style={{ fontFamily: fonts.bold, fontSize: 13.5, color: colors.muted }}>Đang áp dụng</Text>
             <Text maxFontSizeMultiplier={1.3} style={[sign.figure, tabular, { color: colors.primary }]}>{formatVnd(type.current.amount)}</Text>
           </View>
-          <KeyValueList rows={[type.current.legalBasis ? { label: 'Căn cứ', value: type.current.legalBasis } : null, { label: 'Hiệu lực từ', value: formatDateVn(type.current.effectiveFrom) }]} />
+          <KeyValueList
+            rows={[
+              type.current.legalBasis ? { label: 'Căn cứ', value: type.current.legalBasis } : null,
+              { label: 'Hiệu lực từ', value: formatDateVn(type.current.effectiveFrom) },
+              {
+                label: 'Hình thức khác',
+                value:
+                  [
+                    type.current.allowsWarning ? 'Cảnh cáo' : null,
+                    type.current.permitSuspensionMinMonths != null && type.current.permitSuspensionMaxMonths != null ? `Tước giấy phép ${type.current.permitSuspensionMinMonths}-${type.current.permitSuspensionMaxMonths} tháng` : null,
+                    type.current.allowsConfiscation ? 'Tịch thu tang vật' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Chỉ phạt tiền',
+              },
+            ]}
+          />
         </Group>
       ) : null}
       {type.scheduled ? (
@@ -687,6 +726,26 @@ export function PenaltyRateScreen() {
           <BracketRuler min={min} max={max} value={midpoint} />
         </Group>
       ) : null}
+      <Heading title="Hình thức khác điều khoản quy định" note="Chỉ đánh dấu khi chính điều khoản trên quy định; quyết định xử phạt chỉ được dùng hình thức đã đánh dấu." />
+      <Checkbox checked={o.warning} onChange={(warning) => setO({ warning })}>
+        <Text style={[text.footnote, { color: colors.ink }]}>Cảnh cáo (Điều 22 Luật XLVPHC)</Text>
+      </Checkbox>
+      <Checkbox checked={o.suspension} onChange={(suspension) => setO({ suspension })}>
+        <Text style={[text.footnote, { color: colors.ink }]}>Tước quyền sử dụng giấy phép có thời hạn (Điều 25)</Text>
+      </Checkbox>
+      {o.suspension ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <TextField label="Từ (tháng)" value={o.minMonths} onChangeText={(v) => setO({ minMonths: v.replace(/\D/g, '').slice(0, 2) })} keyboardType="number-pad" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField label="Đến (tháng)" value={o.maxMonths} onChangeText={(v) => setO({ maxMonths: v.replace(/\D/g, '').slice(0, 2) })} keyboardType="number-pad" error={frameError} />
+          </View>
+        </View>
+      ) : null}
+      <Checkbox checked={o.confiscation} onChange={(confiscation) => setO({ confiscation })}>
+        <Text style={[text.footnote, { color: colors.ink }]}>Tịch thu tang vật, phương tiện vi phạm (Điều 26)</Text>
+      </Checkbox>
       <DateField label="Hiệu lực từ" value={f.effectiveFrom} onChange={(v) => setF({ ...f, effectiveFrom: v })} />
       {f.effectiveFrom < today ? <Text style={[text.footnote, { color: colors.onDanger }]}>Ngày hiệu lực không được trước hôm nay.</Text> : null}
       {history.data && history.data.length ? (

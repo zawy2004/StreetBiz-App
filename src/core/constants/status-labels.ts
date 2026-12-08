@@ -26,6 +26,12 @@ export const STATUS_LABELS: Record<string, { label: string; tone: StatusTone }> 
   PAID: { label: 'Đã thanh toán', tone: 'ok' },
   UNPAID: { label: 'Chưa thanh toán', tone: 'danger' },
   WAIVED: { label: 'Đã miễn', tone: 'neutral' },
+  // A decision whose sanction is a warning (Điều 22 Luật XLVPHC): nothing to pay.
+  WARNED: { label: 'Đã cảnh cáo', tone: 'neutral' },
+  // Exhibits held at a violation (tang vật), until the decision settles them.
+  HELD: { label: 'Đang tạm giữ', tone: 'pending' },
+  CONFISCATED: { label: 'Đã tịch thu', tone: 'danger' },
+  RETURNED: { label: 'Đã trả lại', tone: 'ok' },
   RESOLVED: { label: 'Đã xử lý', tone: 'ok' },
   ACCEPTED: { label: 'Đã chấp nhận', tone: 'ok' },
   ACCEPTED_BY_RECEIVER: { label: 'Bên nhận đã đồng ý', tone: 'pending' },
