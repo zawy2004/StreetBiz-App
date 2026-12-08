@@ -40,7 +40,7 @@ export type WardPenaltyItem = {
   violationId: number;
   violationType: string;
   amount: number;
-  status: 'UNPAID' | 'PAID' | 'WAIVED' | 'CANCELLED';
+  status: 'UNPAID' | 'PAID' | 'WARNED' | 'WAIVED' | 'CANCELLED';
   decisionNumber: string | null;
   createdAt: string;
   paidAt: string | null;

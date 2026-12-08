@@ -361,7 +361,7 @@ export function VendorViolationsScreen() {
               stub={
                 v.penaltyAmount != null || s ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <Text maxFontSizeMultiplier={1.4} style={[v.penaltyAmount != null ? sign.price : text.headline, { color: colors.ink }, tabular]}>{v.penaltyAmount != null ? formatVnd(v.penaltyAmount) : 'Không phạt tiền'}</Text>
+                    <Text maxFontSizeMultiplier={1.4} style={[v.penaltyAmount != null ? sign.price : text.headline, { color: colors.ink }, tabular]}>{v.penaltyStatus === 'WARNED' ? 'Cảnh cáo' : v.penaltyAmount != null ? formatVnd(v.penaltyAmount) : 'Không phạt tiền'}</Text>
                     {s ? <StatusPill label={s.label} tone={s.tone} /> : null}
                   </View>
                 ) : undefined

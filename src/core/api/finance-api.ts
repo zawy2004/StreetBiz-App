@@ -129,6 +129,8 @@ export type PenaltyListDto = {
   slotCode: string | null;
   amount: number;
   penaltyStatus: string;
+  /** WARNING decisions carry no money (status WARNED); older servers leave this out. */
+  sanctionForm?: 'WARNING' | 'FINE';
   issuedAt: string;
   paidAt: string | null;
 };

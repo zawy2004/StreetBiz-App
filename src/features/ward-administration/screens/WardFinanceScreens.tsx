@@ -289,7 +289,7 @@ export function WardFinanceDetailScreen() {
                     </View>
                     <StatusPill label={st.label} tone={st.tone} />
                   </View>
-                  <Text style={[sign.price, tabular, { color: p.status === 'UNPAID' ? colors.onDanger : colors.ink }]}>{formatVnd(p.amount)}</Text>
+                  <Text style={[sign.price, tabular, { color: p.status === 'UNPAID' ? colors.onDanger : colors.ink }]}>{p.status === 'WARNED' ? 'Cảnh cáo' : formatVnd(p.amount)}</Text>
                   {p.amountBeforeRelief ? <Text style={[text.caption, tabular, { color: colors.onMango }]}>{`Đã giảm từ ${formatVnd(p.amountBeforeRelief)} theo QĐ số ${p.reliefDecisionNumber ?? '—'}`}</Text> : null}
                   {p.waiverReason ? <Text style={[text.caption, { color: colors.onMango }]}>{`Miễn${p.status === 'WAIVED' && p.reliefDecisionNumber ? ` theo QĐ số ${p.reliefDecisionNumber}` : ''}: ${p.waiverReason}`}</Text> : null}
                   {p.status === 'UNPAID' && p.paymentDueDate ? <Text style={[text.caption, tabular, { color: colors.ink }]}>Hạn nộp Kho bạc: {formatVietnamDate(p.paymentDueDate)}</Text> : null}

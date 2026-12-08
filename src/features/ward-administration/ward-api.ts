@@ -266,6 +266,11 @@ export type PenaltyScheduleItem = {
   violationTypeName: string;
   penaltyAmount: number;
   legalBasis: string | null;
+  /** What the cited provision allows besides the fine; older servers leave these out (= none). */
+  allowsWarning?: boolean;
+  permitSuspensionMinMonths?: number | null;
+  permitSuspensionMaxMonths?: number | null;
+  allowsConfiscation?: boolean;
 };
 /** Fields mirror Mau MBB01 (Nghi dinh 118/2021/NĐ-CP). legalBasis is always copied verbatim
  * from the ward's own PenaltyFeeSchedules row on the backend -- never AI-authored text. */
@@ -291,6 +296,85 @@ export type WardViolationItem = {
   recordedAt: string;
   recordedByName: string;
 };
+/** Điều 21 Luật XLVPHC: the main sanction a decision gives. */
+export type SanctionForm = 'WARNING' | 'FINE';
+
+/** Outer limits of a timed permit suspension, 1 to 24 months. */
+export const PERMIT_SUSPENSION_MONTHS = { min: 1, max: 24 } as const;
+
+/** Điều 125 khoản 1 Luật XLVPHC: why a thing is held. */
+export type ExhibitHoldGround = 'VERIFY' | 'PREVENT' | 'ENFORCE';
+
+/** Điều 125 khoản 8: an extension to 1 month (giải trình/xác minh) or 2 months (complex). */
+export type ExhibitHoldExtensionGround = 'EXPLANATION_OR_VERIFICATION' | 'COMPLEX';
+
+/** An exhibit (tang vật) held, as the officer describes it (Điều 125 khoản 1, 3, 9). */
+export type ViolationExhibitInput = {
+  description: string;
+  quantity: number;
+  unit: string;
+  /** A server file URL from uploadEvidence, never a local file URI. */
+  photoUrl?: string;
+  /** Its condition when held. */
+  condition: string;
+  holdGround: ExhibitHoldGround;
+  /** Sealed in the violator's presence; otherwise `unsealedReason` says why. */
+  sealed: boolean;
+  unsealedReason?: string;
+  /** Held after the record only: the violator signed its hold record, or the witness who did. */
+  violatorSigned?: boolean;
+  witnessName?: string;
+};
+
+/** HELD until the decision (or an earlier return) settles it as CONFISCATED or RETURNED. */
+export type ViolationExhibit = {
+  exhibitId: number;
+  description: string;
+  quantity: number;
+  unit: string;
+  photoUrl: string | null;
+  status: 'HELD' | 'CONFISCATED' | 'RETURNED';
+  heldAt: string;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  /** Older servers leave the hold details out. */
+  condition?: string;
+  holdGround?: ExhibitHoldGround;
+  sealed?: boolean;
+  unsealedReason?: string | null;
+  heldWithRecord?: boolean;
+  violatorSigned?: boolean | null;
+  witnessName?: string | null;
+  /** Last day of the hold (yyyy-MM-dd): 7 working days from the day held, or as extended. */
+  holdUntil?: string;
+  holdDecisionNumber?: string | null;
+  holdDecidedAt?: string | null;
+  holdExtensionGround?: ExhibitHoldExtensionGround | null;
+  holdExtensionDecisionNumber?: string | null;
+  holdExtensionReason?: string | null;
+  /** Held over 24 hours with no hold decision: to be given back at once. */
+  holdDecisionOverdue?: boolean;
+  /** Held past its last day: to be given back unless extended. */
+  holdExpired?: boolean;
+};
+
+/** Extra parts of a sanction decision beyond its main form and rate (Điều 21 khoản 2 Luật XLVPHC). */
+export type SanctionDecisionExtras = {
+  sanctionForm?: SanctionForm;
+  /** Required for a WARNING: why a warning suffices (Điều 22). */
+  warningReason?: string;
+  /** Suspends the contract's permit for this many months from the decision day, inside the
+   * rate row's frame (Điều 25). */
+  permitSuspensionMonths?: number;
+  /** Required when the term is not the middle of the frame: the circumstances that moved it. */
+  permitSuspensionReason?: string;
+  /** Held exhibits the decision confiscates (each under a hold decision); every other held
+   * exhibit is returned. */
+  confiscatedExhibitIds?: number[];
+  /** Điều 26: the officer confirms a serious violation committed intentionally. */
+  confiscationIntentional?: boolean;
+};
+
 export type WardViolationDetail = WardViolationItem & {
   slotId: number | null;
   vendorId: number | null;
@@ -329,6 +413,16 @@ export type WardViolationDetail = WardViolationItem & {
   deliveryRefused: boolean;
   deliveryRefusalReason: string | null;
   complianceFlag: WardComplianceFlag;
+  /** Null until decided; older servers leave these out. */
+  sanctionForm?: SanctionForm | null;
+  warningReason?: string | null;
+  permitSuspensionMonths?: number | null;
+  /** Last day of the permit suspension the decision ordered, while it lasts. */
+  permitSuspendedUntil?: string | null;
+  exhibits?: ViolationExhibit[] | null;
+  permitSuspensionReason?: string | null;
+  /** Điều 22: 14 to under 16 on the violation day, so a warning is open whatever the rate row says. */
+  violatorIsMinorForWarning?: boolean;
 };
 
 /** Advisory only -- never blocks or auto-triggers anything (BR-41). Null thresholds mean the
@@ -585,11 +679,14 @@ export const complianceApi = {
     action: 'SUSPEND' | 'REINSTATE' | 'REVOKE',
     reason: string,
     basedOnComplianceThreshold = false,
+    /** SUSPEND only: 1-24 months; the server lifts the suspension the day after. Omitted = until reinstated. */
+    suspensionMonths?: number,
   ) =>
     apiPost<boolean>(`/ward/permits/${permitId}/action`, {
       action,
       reason,
       basedOnComplianceThreshold,
+      suspensionMonths: action === 'SUSPEND' ? suspensionMonths : undefined,
     }),
 
   /** Rates in force on `asOf` (yyyy-MM-dd, Vietnam date); default today. Sanctioning must use the violation date. */
@@ -619,7 +716,36 @@ export const complianceApi = {
      * about the same vendor or slot; the report then closes (VIOLATION_RECORDED) in the same
      * transaction. One record per report. */
     sourceReportId?: number;
+    /** Exhibits held at the scene (at most 20); listed in item 9 of the record. */
+    exhibits?: ViolationExhibitInput[];
   }) => apiPost<WardViolationDetail>('/ward/violations', request),
+  /** An exhibit held after the record was made; refused once the case is decided. */
+  addExhibit: (id: number, exhibit: ViolationExhibitInput) =>
+    apiPost<WardViolationDetail>(`/ward/violations/${id}/exhibits`, exhibit),
+  /** Gives a held exhibit back before the decision, with the reason. */
+  returnExhibit: (id: number, exhibitId: number, note: string) =>
+    apiPost<WardViolationDetail>(`/ward/violations/${id}/exhibits/${exhibitId}/return`, { note }),
+  /** Điều 125 khoản 2: the hold decision, within 24 hours of the hold (sanction authority only). */
+  decideExhibitHold: (id: number, decisionNumber: string, exhibitIds: number[]) =>
+    apiPost<WardViolationDetail>(`/ward/violations/${id}/exhibits/hold-decision`, {
+      decisionNumber,
+      exhibitIds,
+    }),
+  /** Điều 125 khoản 8: extends the hold by decision (sanction authority only). */
+  extendExhibitHold: (
+    id: number,
+    request: {
+      exhibitIds: number[];
+      ground: ExhibitHoldExtensionGround;
+      /** yyyy-MM-dd */
+      until: string;
+      decisionNumber: string;
+      reason: string;
+    },
+  ) => apiPost<WardViolationDetail>(`/ward/violations/${id}/exhibits/extend-hold`, request),
+  /** Biên bản tạm giữ (.docx) of an exhibit held after the record. */
+  downloadExhibitHoldDocument: (id: number, exhibitId: number): Promise<Blob> =>
+    apiGetBlob(`/ward/violations/${id}/exhibits/${exhibitId}/document`),
   /** Điều 61 Luật XLVPHC: records the violator's giải trình before a sanction may issue. */
   recordExplanation: (id: number, content: string) =>
     apiPost<WardViolationDetail>(`/ward/violations/${id}/explanation`, { content }),
@@ -648,6 +774,7 @@ export const complianceApi = {
     acknowledgeEarlySanction?: boolean,
     /** Only inside the legal bracket of the chosen rate, with a reason (checked server-side). */
     amountOverride?: { amount: number; reason: string },
+    extras: SanctionDecisionExtras = {},
   ) =>
     apiPost<WardViolationDetail>(`/ward/violations/${id}/sanction`, {
       penaltyScheduleId,
@@ -656,6 +783,7 @@ export const complianceApi = {
       acknowledgeEarlySanction,
       amountOverride: amountOverride?.amount,
       amountReason: amountOverride?.reason,
+      ...extras,
     }),
 
   riskQueue: () => apiGet<WardRiskQueueItem[]>('/ward/insights/risk-queue'),
