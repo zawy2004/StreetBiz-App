@@ -24,6 +24,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { daypart, Pass, Plate, RoundButton, Signboard, type Daypart, useLightStatusBar } from '@/ui';
 import { contractProgress, formatVietnamDate, formatVnd, formatVietnamTime } from '@/utils/format';
 import type { ApiRegistration } from '@/core/api';
+import { RefundDueBanner } from '@/features/orders/screens/RefundScreens';
 import { buildTodos, type SlotsNearApproval, type Todo } from '../todos';
 
 const go = (href: string) => router.push(href as Href);
@@ -299,6 +300,7 @@ export function VendorHomeScreen() {
         </Signboard>
 
         <View style={{ paddingHorizontal: 20, gap: 26 }}>
+          <RefundDueBanner />
           {/* Slot hold counting down */}
           {liveHolds.length > 0 ? (
             <Pressable

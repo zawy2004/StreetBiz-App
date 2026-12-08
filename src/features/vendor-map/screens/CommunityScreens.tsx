@@ -1,11 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/common/Avatar';
 import { Card, KeyValueList } from '@/components/common/Blocks';
@@ -17,8 +14,9 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { TextField } from '@/components/forms/TextField';
+import { QrScanner, ScannerPanel } from '@/components/scan/QrScanner';
 import { Screen } from '@/components/layout/Screen';
-import { LeafletMap } from '@/components/map/LeafletMap';
+import { GoongMap } from '@/components/map/GoongMap';
 import { errorMessage } from '@/core/api';
 import { detectPosition } from '@/features/buyer-discovery/geolocation';
 import { directionsUrl } from '@/features/buyer-discovery/discovery-format';
@@ -31,13 +29,11 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, Plate, Section, Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime } from '@/utils/format';
 import { communityApi, CommunityApiError, type PermitVerification, type VendorReportType } from '../community-api';
+import { VerdictFoodSafety } from '../components/FoodSafetyPanel';
 import { CityFeedbackLinks, ReportChoices, VerdictPriceBoard } from '../components/PriceBoardPanel';
 
 const go = (href: string) => router.push(href as Href);
 type Point = { latitude: number; longitude: number };
-
-/** The dark of a camera that has not started yet (and around the permission prompt). */
-const VIEWFINDER_BG = '#0E151F';
 
 /** Where the buyer is, when the phone can say quickly; a check never waits on it. */
 async function currentPoint(): Promise<Point | undefined> {
@@ -52,19 +48,18 @@ async function currentPoint(): Promise<Point | undefined> {
 }
 
 /**
- * V-C08 Quét QR (BUY-01, BUY-06, BR-39), v5 (screens/v5/buyer-rest.md): the camera fills the top
- * of the screen under the status bar with sign lettering and orange corner brackets; a white sheet
- * rises over it with one sentence, the paste field and "Kiểm tra". It reads the bare permit token
+ * V-C08 Quét QR (BUY-01, BUY-06, BR-39): the camera fills the whole screen like a banking app's
+ * scanner (dimmed outside a square frame, a QR from the photo library, the torch); "Nhập mã" opens
+ * a panel with the paste field and "Kiểm tra". It reads the bare permit token
  * and the link a printed price board carries (`…/q/<token>?v=N`). Every check is a fresh POST to
  * the server; the answer, price board included, lives only on this screen, never stored. The
  * verdict paints the top of the screen green or red with the time the ward's server answered.
  */
 export function PublicScanScreen() {
-  const insets = useSafeAreaInsets();
   useLightStatusBar();
   const online = useOnline();
-  const [permission, requestPermission] = useCameraPermissions();
   const [code, setCode] = useState('');
+  const [typing, setTyping] = useState(false);
   const [point, setPoint] = useState<Point>();
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const last = useRef<{ value: string; at: number } | null>(null);
@@ -84,7 +79,7 @@ export function PublicScanScreen() {
   const result = verify.data?.answer;
   const scanned = verify.data?.scanned;
   const scanning = !result && !verify.isPending && online;
-  const onScanned = ({ data }: { data: string }) => {
+  const onScanned = (data: string) => {
     const now = Date.now();
     if (!scanning || (last.current && last.current.value === data && now - last.current.at < 3000)) return;
     last.current = { value: data, at: now };
@@ -94,6 +89,7 @@ export function PublicScanScreen() {
   const again = () => {
     verify.reset();
     setCode('');
+    setTyping(false);
     last.current = null;
   };
 
@@ -108,88 +104,35 @@ export function PublicScanScreen() {
     );
   }
 
-  const cameraHeight = 330 + insets.top;
+  const errorText = verify.isError ? (verify.error instanceof CommunityApiError ? verify.error.message : errorMessage(verify.error)) : null;
   return (
-    <View style={{ flex: 1, backgroundColor: VIEWFINDER_BG }}>
+    <>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
-        {/* The viewfinder, full bleed */}
-        <View style={{ height: cameraHeight, backgroundColor: VIEWFINDER_BG }}>
-          {permission?.granted ? (
-            <>
-              <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanning ? onScanned : undefined} />
-              {/* A scrim so the white lettering reads over any street scene */}
-              <LinearGradient pointerEvents="none" colors={['rgba(14, 21, 31, 0.78)', 'rgba(14, 21, 31, 0)']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 110 }} />
-            </>
-          ) : null}
-          <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, paddingTop: insets.top + 8, paddingHorizontal: 20, paddingBottom: 44 }}>
-            <Text accessibilityRole="header" accessibilityLabel="Quét giấy phép" maxFontSizeMultiplier={1.3} style={[sign.title, { color: colors.white }]}>
-              QUÉT GIẤY PHÉP
-            </Text>
-            <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              {permission?.granted ? (
-                <Brackets busy={verify.isPending} />
-              ) : !permission ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <View style={{ alignItems: 'center', gap: 12, paddingHorizontal: 12 }}>
-                  <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon sf="camera.fill" md="photo_camera" size={30} color={colors.white} />
-                  </View>
-                  <Text style={{ fontFamily: fonts.semibold, fontSize: 15.5, lineHeight: 22, color: colors.white, textAlign: 'center' }}>
-                    Cho phép dùng camera để quét mã giấy phép của quán.
-                  </Text>
-                  {permission.canAskAgain ? (
-                    <Button label="Cho phép camera" onPress={() => void requestPermission()} />
-                  ) : (
-                    <Button label="Mở Cài đặt" onPress={() => void Linking.openSettings()} />
-                  )}
-                </View>
-              )}
-            </View>
-            {permission?.granted ? (
-              <View pointerEvents="none" style={{ alignItems: 'center' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 34, borderRadius: radius.full, backgroundColor: verify.isPending ? colors.sticker : 'rgba(17, 28, 43, 0.72)' }}>
-                  {verify.isPending ? <ActivityIndicator size="small" color={colors.plate} /> : <Icon sf="qrcode.viewfinder" md="qr_code_scanner" size={16} color={colors.white} />}
-                  <Text style={{ fontFamily: fonts.bold, fontSize: 13.5, color: verify.isPending ? colors.plate : colors.white }}>
-                    {verify.isPending ? 'Đang hỏi máy chủ phường…' : 'Đưa mã QR giấy phép vào khung'}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {/* The sheet that rises over the camera */}
-        <View style={{ flexGrow: 1, marginTop: -26, borderTopLeftRadius: radius.pass, borderTopRightRadius: radius.pass, borderCurve: 'continuous', backgroundColor: colors.bg, padding: 20, paddingTop: 12, paddingBottom: 28, gap: 16 }}>
-          <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line }} />
-          {!online ? <Banner tone="warning">Mất kết nối. Giấy phép luôn được kiểm tra trực tiếp với máy chủ phường, nên cần có mạng.</Banner> : null}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.leafTint, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon sf="checkmark.seal.fill" md="verified" size={22} color={colors.leaf} />
-            </View>
-            <Text style={[text.callout, { flex: 1, color: colors.ink }]}>Quét mã QR treo ở quầy để biết quán có được phường cấp phép bán ở ô này không.</Text>
-          </View>
-          {verify.isError ? <Banner tone="danger" action={{ label: 'Thử lại', onPress: again }}>{verify.error instanceof CommunityApiError ? verify.error.message : errorMessage(verify.error)}</Banner> : null}
-          <TextField label="Hoặc dán mã giấy phép" value={code} onChangeText={(v) => setCode(v.slice(0, 1000))} autoCapitalize="none" autoCorrect={false} placeholder="SBP1.… hoặc đường link" hint="Nhận cả mã SBP1 và đường link dưới mã QR của bảng giá." icon={{ sf: 'number', md: 'tag' }} />
+      <QrScanner
+        title="Quét giấy phép"
+        hint="Đưa mã QR giấy phép vào khung"
+        busyHint="Đang hỏi máy chủ phường…"
+        subtitle="Mã QR treo ở quầy cho biết quán có được phường cấp phép bán ở ô này không."
+        busy={verify.isPending}
+        failed={verify.isError}
+        active={scanning}
+        onScan={onScanned}
+        permissionText="Cho phép dùng camera để quét mã giấy phép của quán."
+        notice={
+          <>
+            {!online ? <Banner tone="warning">Mất kết nối. Giấy phép luôn được kiểm tra trực tiếp với máy chủ phường, nên cần có mạng.</Banner> : null}
+            {errorText && !typing ? <Banner tone="danger" action={{ label: 'Thử lại', onPress: again }}>{errorText}</Banner> : null}
+          </>
+        }
+        actions={[{ label: 'Nhập mã', icon: { sf: 'keyboard', md: 'keyboard' }, onPress: () => setTyping(true) }]}
+      >
+        <ScannerPanel visible={typing} title="Nhập mã giấy phép" onClose={() => setTyping(false)}>
+          {errorText ? <Banner tone="danger">{errorText}</Banner> : null}
+          <TextField label="Mã giấy phép" value={code} onChangeText={(v) => setCode(v.slice(0, 1000))} autoCapitalize="none" autoCorrect={false} placeholder="SBP1.… hoặc đường link" hint="Nhận cả mã SBP1 và đường link dưới mã QR của bảng giá." icon={{ sf: 'number', md: 'tag' }} />
           <Button label="Kiểm tra" size={56} icon={{ sf: 'checkmark.shield', md: 'verified_user' }} loading={verify.isPending} disabled={!code.trim() || !online} onPress={() => verify.mutate(code.trim())} />
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
-/** Four orange corner brackets around where the QR goes; mango while the server answers. */
-function Brackets({ busy }: { busy: boolean }) {
-  const c = busy ? colors.sticker : colors.brand;
-  const arm = { position: 'absolute' as const, width: 46, height: 46, borderColor: c };
-  return (
-    <View style={{ width: 210, height: 210 }}>
-      <View style={[arm, { left: 0, top: 0, borderLeftWidth: 6, borderTopWidth: 6, borderTopLeftRadius: radius.card }]} />
-      <View style={[arm, { right: 0, top: 0, borderRightWidth: 6, borderTopWidth: 6, borderTopRightRadius: radius.card }]} />
-      <View style={[arm, { left: 0, bottom: 0, borderLeftWidth: 6, borderBottomWidth: 6, borderBottomLeftRadius: radius.card }]} />
-      <View style={[arm, { right: 0, bottom: 0, borderRightWidth: 6, borderBottomWidth: 6, borderBottomRightRadius: radius.card }]} />
-    </View>
+        </ScannerPanel>
+      </QrScanner>
+    </>
   );
 }
 
@@ -281,6 +224,7 @@ function Verdict({
         {distance != null && distance > 100 ? <Banner tone="warning">Quầy bạn đang đứng có thể không đúng ô được cấp phép.</Banner> : null}
         {/* Prices only under a valid permit (BUY-06); an invalid one shows no board at all. */}
         <VerdictPriceBoard result={result} printedVersion={printedVersion} />
+        <VerdictFoodSafety result={result} />
         {/* A valid permit usually means buy or move on: scanning again leads. A failed one
             leads with telling the ward. Every way stays one tap away. */}
         {valid || !report ? <Button label="Quét mã khác" size={56} icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={onAgain} /> : null}
@@ -394,7 +338,7 @@ export function VendorProfileScreen() {
 
       <View style={{ borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
         <View style={{ borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, overflow: 'hidden' }}>
-          <LeafletMap center={[v.latitude, v.longitude]} zoom={18} interactive={false} markers={[{ id: 'v', latitude: v.latitude, longitude: v.longitude, label: `Ô ${v.slotCode}`, fill: colors.cta, ink: colors.white }]} style={{ height: 150 }} />
+          <GoongMap center={[v.latitude, v.longitude]} zoom={18} interactive={false} markers={[{ id: 'v', latitude: v.latitude, longitude: v.longitude, label: `Ô ${v.slotCode}`, fill: colors.cta, ink: colors.white }]} style={{ height: 150 }} />
         </View>
         <Pressable onPress={() => void Linking.openURL(directionsUrl(v.latitude, v.longitude))} accessibilityRole="link" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card, backgroundColor: pressed ? colors.pressed : colors.card })}>
           <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>

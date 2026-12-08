@@ -12,7 +12,7 @@ import { Sheet } from '@/components/common/Sheet';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { StateView } from '@/components/feedback/StateView';
-import { LeafletMap, type MapBounds, type MapMarker } from '@/components/map/LeafletMap';
+import { GoongMap, type MapBounds, type MapMarker } from '@/components/map/GoongMap';
 import { Toggle } from '@/components/native/Toggle';
 import { sideApi, type BusinessCategory, type SidewalkSlot } from '@/core/api/side-api';
 import { useAuthStore } from '@/store/auth-store';
@@ -577,7 +577,7 @@ function MapView({
 
   return (
     <View style={{ flex: 1 }}>
-      <LeafletMap
+      <GoongMap
         center={DEFAULT_CENTER}
         zoom={16}
         markers={markers}

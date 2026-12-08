@@ -11,8 +11,9 @@ import { StatusHeader } from '@/components/native/StatusHeader';
 import { StepProgress } from '@/components/native/StepFlow';
 import { errorMessage, vendorRegistrationApi, type ApiEvidenceType } from '@/core/api';
 import type { PickedFile } from '@/core/api/upload';
+import { pickFile } from '@/services/upload/pick-file';
 import { colors, fonts, radius, shadow, sign, text } from '@/theme';
-import { EVIDENCE_LABELS, evidenceFileProblem, useNewRegistrationStore } from '../new-registration-store';
+import { EVIDENCE_LABELS, evidenceFileProblem, evidenceSlot, useNewRegistrationStore } from '../new-registration-store';
 import { VoiceReturnBanner } from '../voice/VoiceEntry';
 
 /** The registration flow is a modal stack above the vendor's tabs (`src/app/register-business`). */
@@ -195,6 +196,7 @@ export type UploadState = 'uploading' | 'done' | 'error';
 export function DocTile({
   label,
   type,
+  slot = type,
   required,
   missing,
   onPick,
@@ -203,6 +205,8 @@ export function DocTile({
 }: {
   label: string;
   type: ApiEvidenceType;
+  /** Which file of the draft this tile shows; differs from `type` only for a household member's ID. */
+  slot?: string;
   required?: boolean;
   /** Required and still empty after the person tried to go on. */
   missing?: boolean;
@@ -210,7 +214,7 @@ export function DocTile({
   state?: UploadState;
   size?: 'half' | 'thumb';
 }) {
-  const item = useNewRegistrationStore((s) => s.evidence.find((e) => e.evidenceType === type));
+  const item = useNewRegistrationStore((s) => s.evidence.find((e) => evidenceSlot(e) === slot));
   const remove = useNewRegistrationStore((s) => s.removeEvidence);
   const isPdf = item?.file?.type === 'application/pdf' || item?.uri.toLowerCase().endsWith('.pdf');
   const thumb = size === 'thumb';
@@ -274,7 +278,7 @@ export function DocTile({
           {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
         </Text>
         {item ? (
-          <Pressable onPress={() => remove(type)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Bỏ ${label}`} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable onPress={() => remove(slot)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Bỏ ${label}`} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
             <Icon sf="trash" md="delete" size={15} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -288,11 +292,22 @@ export function useDocPicker(uploadNow: boolean) {
   const addEvidence = useNewRegistrationStore((s) => s.addEvidence);
   const patchEvidence = useNewRegistrationStore((s) => s.patchEvidence);
   const { pick, sheet } = useFilePicker();
-  const [state, setState] = useState<Partial<Record<ApiEvidenceType, UploadState>>>({});
+  /** Upload state by slot (the evidence type, or a household member's `memberIdSlot`). */
+  const [state, setState] = useState<Partial<Record<string, UploadState>>>({});
   const [error, setError] = useState<string>();
 
-  const choose = async (type: ApiEvidenceType, allowPdf = true) => {
-    const file: PickedFile | null = await pick(EVIDENCE_LABELS[type], allowPdf);
+  const choose = async (
+    type: ApiEvidenceType,
+    allowPdf = true,
+    target: { slot: string; label: string } = { slot: type, label: EVIDENCE_LABELS[type] },
+  ) => accept(await pick(target.label, allowPdf), type, target);
+
+  /** A portrait taken there and then with the front camera: no library, no sheet. */
+  const takeSelfie = async (type: ApiEvidenceType) =>
+    accept(await pickFile('camera', { frontCamera: true }).catch(() => null), type, { slot: type, label: EVIDENCE_LABELS[type] });
+
+  const accept = async (file: PickedFile | null, type: ApiEvidenceType, target: { slot: string; label: string }) => {
+    const { slot, label } = target;
     if (!file) return;
     const problem = evidenceFileProblem(file);
     if (problem) {
@@ -300,17 +315,17 @@ export function useDocPicker(uploadNow: boolean) {
       return;
     }
     setError(undefined);
-    addEvidence({ evidenceType: type, uri: file.uri, file, label: EVIDENCE_LABELS[type] });
+    addEvidence({ evidenceType: type, ...(slot !== type ? { slot } : {}), uri: file.uri, file, label });
     if (!uploadNow) return;
-    setState((s) => ({ ...s, [type]: 'uploading' }));
+    setState((s) => ({ ...s, [slot]: 'uploading' }));
     try {
       const uploaded = await vendorRegistrationApi.uploadEvidenceFile(file);
-      patchEvidence(type, { uploadedUrl: uploaded.fileUrl });
-      setState((s) => ({ ...s, [type]: 'done' }));
+      patchEvidence(slot, { uploadedUrl: uploaded.fileUrl });
+      setState((s) => ({ ...s, [slot]: 'done' }));
     } catch (err) {
       setError(errorMessage(err));
-      setState((s) => ({ ...s, [type]: 'error' }));
+      setState((s) => ({ ...s, [slot]: 'error' }));
     }
   };
-  return { choose, state, error, setError, sheet };
+  return { choose, takeSelfie, state, error, setError, sheet };
 }

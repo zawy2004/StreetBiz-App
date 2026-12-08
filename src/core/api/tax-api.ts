@@ -225,6 +225,47 @@ export type TaxPeriodDto = {
   filing: TaxFilingDto | null;
 };
 
+export type TaxFilingChannelDto = { name: string; description: string; url: string | null };
+
+/**
+ * What the household needs to file one period itself: the form, the figures StreetBiz recorded,
+ * a reference tax for a quarter and the steps on the official channels. Not a tax form.
+ */
+export type TaxFilingSheetDto = {
+  taxYear: number;
+  periodType: TaxPeriodType;
+  periodNo: number;
+  label: string;
+  start: string;
+  end: string;
+  dueDate: string;
+  status: TaxPeriodStatus;
+  required: boolean;
+  formCode: string;
+  formName: string;
+  formsNote: string;
+  vendorName: string;
+  businessName: string | null;
+  taxCode: string | null;
+  industryCode: string;
+  industryName: string;
+  vatRate: number;
+  pitRate: number;
+  online: number;
+  recorded: number;
+  total: number;
+  cumulativeThroughEnd: number;
+  threshold: number;
+  taxable: boolean;
+  vatEstimate: number | null;
+  pitEstimate: number | null;
+  pitNote: string | null;
+  months: TaxMonthRevenueDto[];
+  steps: string[];
+  channels: TaxFilingChannelDto[];
+  disclaimer: string;
+};
+
 export type TaxDeclarationsDto = {
   taxYear: number;
   today: string;
@@ -371,6 +412,14 @@ export const taxApi = {
 
   declarations: (year?: number) =>
     apiGet<TaxDeclarationsDto>(`/vendor/tax/declarations${queryString({ year })}`),
+
+  /** The figures and steps to file one period on eTax Mobile / the tax portal. */
+  filingSheet: (year: number, periodType: TaxPeriodType, periodNo: number) =>
+    apiGet<TaxFilingSheetDto>(`/vendor/tax/filing-sheet${queryString({ year, periodType, periodNo })}`),
+
+  /** The same sheet as a PDF draft, for `shareProtectedFile`. */
+  filingSheetExportPath: (year: number, periodType: TaxPeriodType, periodNo: number) =>
+    `/vendor/tax/filing-sheet/export${queryString({ year, periodType, periodNo })}`,
 
   confirmFiling: (
     year: number,

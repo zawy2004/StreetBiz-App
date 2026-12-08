@@ -40,7 +40,7 @@ import { Pass } from '@/ui';
 import { formatVnd } from '@/utils/format';
 import { AI_FIELDS, IdCardCapture, type AiKey } from '../components/IdCardCapture';
 import { ControlLabel, DocTile, FieldGroup, goStep, PickerField, returnToStep, SignPreview, useCloseFlow, useDocPicker, WizardStep, type StepKey } from '../components/WizardParts';
-import { EVIDENCE_LABELS, parseVndAmount, requiredEvidence, useNewRegistrationStore } from '../new-registration-store';
+import { EVIDENCE_LABELS, evidenceSlot, parseVndAmount, requiredSlots, useNewRegistrationStore, type EvidenceSlot } from '../new-registration-store';
 import { submitRegistrationDraft } from '../submit-registration';
 import { REGISTRATIONS_KEY, useRegistrations } from '../useRegistrations';
 import { VoiceEntry } from '../voice/VoiceEntry';
@@ -134,16 +134,19 @@ export function RegistrationTypeStep() {
       <StatusHeader
         tone={fixed ? 'pending' : 'ok'}
         icon={{ sf: 'building.columns.fill', md: 'account_balance' }}
-        title={fixed ? 'Cần giấy phép kinh doanh' : 'Thường được miễn giấy phép kinh doanh'}
+        title={fixed ? 'Cần đăng ký hộ kinh doanh' : 'Thường được miễn đăng ký hộ kinh doanh'}
         detail={fixed ? 'Bán đồ ăn, thức uống thì thêm cam kết an toàn thực phẩm.' : 'Bán đồ ăn, thức uống vẫn phải cam kết an toàn thực phẩm.'}
         action={{ label: 'Căn cứ pháp lý', onPress: () => legalBasis('kinh-doanh') }}
       />
 
       <ListGroup title="Chuẩn bị trước" footer="Đóng giữa chừng vẫn giữ bản nháp. Thoát hẳn ứng dụng thì bản nháp mất.">
-        {requiredEvidence(vendorType).map((t) => (
-          <ListRow key={t} title={EVIDENCE_LABELS[t]} subtitle="Bắt buộc" icon={{ sf: t === EVIDENCE_TYPE.businessLicense ? 'doc.text.fill' : 'person.text.rectangle', md: t === EVIDENCE_TYPE.businessLicense ? 'description' : 'badge' }} chevron={false} />
+        {requiredSlots([]).map((s) => (
+          <ListRow key={s.slot} title={s.label} subtitle="Bắt buộc" icon={{ sf: 'person.text.rectangle', md: 'badge' }} chevron={false} />
         ))}
-        <ListRow title="Ảnh chân dung" subtitle="Không bắt buộc, để đối chiếu khuôn mặt" icon={{ sf: 'person.crop.square', md: 'portrait' }} tint={colors.muted} tileColor={colors.sunken} chevron={false} />
+        {/* Hồ sơ đăng ký hộ kinh doanh, items ii-iv: only when family members register together (no business licence: it is what this procedure issues). */}
+        <ListRow title="CCCD của từng thành viên hộ gia đình" subtitle="Nếu có thành viên cùng đăng ký" icon={{ sf: 'person.2.fill', md: 'group' }} chevron={false} />
+        <ListRow title={`${EVIDENCE_LABELS.HOUSEHOLD_MEETING_MINUTES} và ${EVIDENCE_LABELS.HOUSEHOLD_AUTHORIZATION.toLowerCase()}`} subtitle="Nếu có thành viên cùng đăng ký" icon={{ sf: 'doc.text.fill', md: 'description' }} chevron={false} />
+        <ListRow title="Ảnh chân dung" subtitle="Không bắt buộc, chụp bằng camera trước để kiểm tra người thật" icon={{ sf: 'person.crop.square', md: 'portrait' }} tint={colors.muted} tileColor={colors.sunken} chevron={false} />
       </ListGroup>
     </WizardStep>
   );
@@ -537,10 +540,10 @@ export function RegistrationDocumentsStep() {
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<{ id: number; edited: boolean; ward: string } | null>(null);
-  const required = requiredEvidence(draft.vendorType);
-  const missing = required.filter((t) => !draft.evidence.some((e) => e.evidenceType === t));
+  const required = requiredSlots(draft.householdMembers);
+  const missing = required.filter((s) => !draft.evidence.some((e) => evidenceSlot(e) === s.slot));
   const editing = draft.registrationId != null;
-  const optional = ([EVIDENCE_TYPE.addressProof, EVIDENCE_TYPE.other] as ApiEvidenceType[]).filter((t) => !required.includes(t));
+  const optional: EvidenceSlot[] = ([EVIDENCE_TYPE.addressProof, EVIDENCE_TYPE.other] as ApiEvidenceType[]).map((t) => ({ slot: t, type: t, label: EVIDENCE_LABELS[t] }));
   const ward = wards.find((w) => w.unitId === draft.wardUnitId);
 
   usePreventRemove(sending, () => showToast('Đang gửi hồ sơ, chờ một chút.', 'info'));
@@ -569,7 +572,7 @@ export function RegistrationDocumentsStep() {
     setTried(true);
     if (!editing && missing.length) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setError(`Còn thiếu ${missing.map((t) => EVIDENCE_LABELS[t].toLowerCase()).join(' và ')}.`);
+      setError(`Còn thiếu: ${missing.map((s) => s.label).join('; ')}.`);
       return;
     }
     setError(undefined);
@@ -629,8 +632,8 @@ export function RegistrationDocumentsStep() {
           Giấy tờ
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          {[...required, ...optional].map((t) => (
-            <DocTile key={t} label={EVIDENCE_LABELS[t]} type={t} required={required.includes(t)} missing={tried && !editing && missing.includes(t as never)} onPick={() => void docs.choose(t)} />
+          {[...required, ...optional].map((s) => (
+            <DocTile key={s.slot} label={s.label} type={s.type} slot={s.slot} required={required.includes(s)} missing={tried && !editing && missing.includes(s)} onPick={() => void docs.choose(s.type, true, s)} />
           ))}
         </View>
         {docs.error ? <Text style={[text.footnote, { color: colors.onDanger }]}>{docs.error}</Text> : null}

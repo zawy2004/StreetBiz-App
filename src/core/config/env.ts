@@ -29,6 +29,11 @@ export const env = {
   /** Advisory [AI] panels (price hint, proposal assessment, geofence drift): on, as in the web's .env. */
   enableAiCompliance: bool(process.env.EXPO_PUBLIC_ENABLE_AI_COMPLIANCE, true),
   enableChatbot: bool(process.env.EXPO_PUBLIC_ENABLE_CHATBOT, true),
+  /**
+   * Goong maptiles key (https://account.goong.io, "Maptiles key", not the API key), the same one
+   * as the web's VITE_GOONG_MAPTILES_KEY. Without it the street map falls back to Esri's keyless tiles.
+   */
+  goongMaptilesKey: process.env.EXPO_PUBLIC_GOONG_MAPTILES_KEY ?? '',
   /** Ordering is live on the backend and the web, so it is on in the app too. */
   enablePhase2: bool(process.env.EXPO_PUBLIC_ENABLE_PHASE_2, true),
   enablePushNotifications: bool(process.env.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS),

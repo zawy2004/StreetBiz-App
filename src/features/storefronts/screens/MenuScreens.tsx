@@ -25,6 +25,7 @@ import { formatDay } from '@/features/food-safety/format';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { PriceSticker } from '@/ui';
 import { formatVietnamDateTime, formatVnd } from '@/utils/format';
+import { DishDescriptionAssist, DishRecognitionAssist } from '../components/DishAiAssist';
 import { buyerVisibility } from '../menu-view';
 import { COMMON_UNITS, historyLine, NAME_EN_MAX, PRICE_UNIT_MAX, priceWithUnit } from '../price-board-view';
 
@@ -343,6 +344,8 @@ export function DishEditScreen() {
   };
   const set = (patch: Partial<typeof values>) => setDraft({ ...values, ...patch });
   const [photo, setPhoto] = useState<PickedFile | null>(null);
+  // The picked photo once uploaded (the AI reads it from the server); saving reuses it.
+  const [uploaded, setUploaded] = useState<{ uri: string; url: string } | null>(null);
   const [errors, setErrors] = useState<{ name?: string; price?: string; unit?: string; photo?: string; category?: string }>({});
   // This dish's latest changes, from the same board the price-history screen reads.
   const board = useQuery({ queryKey: ['commerce', 'price-board', storeId], queryFn: () => sellerStoreApi.priceBoard(storeId!), enabled: Boolean(storeId && editing) });
@@ -350,9 +353,18 @@ export function DishEditScreen() {
   const categoryId = values.categoryId ?? categories.data?.[0]?.categoryId ?? null;
   const category = categories.data?.find((c) => c.categoryId === categoryId);
 
+  const photoUrl = async (file: PickedFile) => {
+    if (uploaded?.uri === file.uri) return uploaded.url;
+    const url = (await sellerStoreApi.uploadMenuImage(file)).fileUrl;
+    setUploaded({ uri: file.uri, url });
+    return url;
+  };
+  /** The photo the AI looks at: the one just picked, else the dish's current one. */
+  const aiImageUrl = async () => (photo ? photoUrl(photo) : (editing?.imageUrl ?? null));
+
   const save = useMutation({
     mutationFn: async () => {
-      const imageUrl = photo ? (await sellerStoreApi.uploadMenuImage(photo)).fileUrl : undefined;
+      const imageUrl = photo ? await photoUrl(photo) : undefined;
       const input: MenuInput = {
         categoryId: categoryId!,
         name: values.name.trim(),
@@ -459,6 +471,19 @@ export function DishEditScreen() {
           ) : null}
         </View>
         {errors.photo ? <Text style={[text.footnote, { color: colors.onDanger }]}>{errors.photo}</Text> : null}
+        <DishRecognitionAssist
+          hasPhoto={Boolean(photo || editing?.imageUrl)}
+          imageUrl={aiImageUrl}
+          onUseName={(name) => {
+            set({ name });
+            setErrors((e) => ({ ...e, name: undefined }));
+          }}
+          onUseCategory={(id) => set({ categoryId: id })}
+          onUsePrice={(price) => {
+            set({ price: String(price) });
+            setErrors((e) => ({ ...e, price: undefined }));
+          }}
+        />
         <TextField label="Tên món" value={values.name} onChangeText={(v) => { set({ name: v }); setErrors((e) => ({ ...e, name: undefined })); }} error={errors.name} placeholder="VD: Bún chả Hà Nội" maxLength={120} />
         <TextField label="Tên tiếng Anh" optional value={values.nameEn} onChangeText={(v) => set({ nameEn: v })} placeholder="VD: Grilled pork with noodles" hint="Hiện dưới tên món trên bảng giá, cho khách nước ngoài." maxLength={NAME_EN_MAX} />
         <TextField
@@ -512,6 +537,7 @@ export function DishEditScreen() {
           ) : null}
         </View>
         <TextField label="Mô tả món" optional value={values.description} onChangeText={(v) => set({ description: v })} multiline placeholder="Thành phần, khẩu vị, phần ăn" maxLength={500} />
+        <DishDescriptionAssist name={values.name} imageUrl={aiImageUrl} hasDescription={values.description.trim().length > 0} onUse={(description) => set({ description: description.slice(0, 500) })} />
         {editing && dishHistory.length > 0 ? (
           <View style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>

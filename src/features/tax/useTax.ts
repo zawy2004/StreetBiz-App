@@ -19,6 +19,7 @@ export const TAX_KEYS = {
   profile: ['tax', 'profile'] as const,
   estimate: (query: object) => ['tax', 'estimate', query] as const,
   declarations: (year?: number) => ['tax', 'declarations', year ?? 'current'] as const,
+  filingSheet: (year: number, periodType?: TaxPeriodType, periodNo?: number) => ['tax', 'filing-sheet', year, periodType, periodNo] as const,
 };
 
 export const WARD_TAX_KEYS = {
@@ -69,6 +70,14 @@ export function useTaxDeclarations(year?: number) {
   return useQuery({
     queryKey: TAX_KEYS.declarations(year),
     queryFn: () => taxApi.declarations(year),
+  });
+}
+
+export function useTaxFilingSheet(year: number, periodType: TaxPeriodType | undefined, periodNo: number | undefined) {
+  return useQuery({
+    queryKey: TAX_KEYS.filingSheet(year, periodType, periodNo),
+    queryFn: () => taxApi.filingSheet(year, periodType!, periodNo!),
+    enabled: periodType !== undefined && periodNo !== undefined,
   });
 }
 

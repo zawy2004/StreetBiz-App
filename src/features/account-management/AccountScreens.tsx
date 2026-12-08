@@ -216,6 +216,16 @@ export function AccountScreen({ children }: { children?: ReactNode }) {
     <Screen gap={22}>
       <IdentityCard />
       {children}
+      <ListGroup title="Email">
+        <ListRow
+          title="Email nhận thông báo"
+          subtitle="Kết quả duyệt hồ sơ, biên lai, nhắc giấy phép"
+          icon={{ sf: 'envelope.fill', md: 'mail' }}
+          tint={colors.sign}
+          tileColor={colors.signTint}
+          onPress={() => go('/account/email')}
+        />
+      </ListGroup>
       <ListGroup title="Bảo mật">
         <ListRow
           title="Đổi mật khẩu"

@@ -25,7 +25,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, PhotoTile, Section } from '@/ui';
 import { formatVietnamDate } from '@/utils/format';
 import { formatDay } from '../format';
-import { waitingText } from '../view';
+import { missingEvidence, waitingText } from '../view';
 
 const DEFAULT_DEPARTMENT = 'Chi cục An toàn vệ sinh thực phẩm';
 const FILTERS: { key: FoodSafetyStatus | 'ALL'; label: string }[] = [
@@ -248,6 +248,8 @@ export function WardFoodSafetyReviewScreen() {
   }
   const a = detail.data;
   const can = (d: FoodSafetyDecision) => a.actions.includes(d);
+  // The department needs the full dossier (Điều 36 NĐ 15/2018): a file short of one goes back first.
+  const lacking = can('FORWARD') ? missingEvidence(a.evidence.map((e) => e.evidenceType)) : [];
   const s = a.isExpired ? { label: 'Đã hết hạn', tone: 'danger' as const } : statusLabel(a.status);
   const busy = (d: FoodSafetyDecision) => decide.isPending && decide.variables === d;
   const needReason = () => {
@@ -329,6 +331,14 @@ export function WardFoodSafetyReviewScreen() {
             <ProtectedFileTile key={e.fileUrl} fileUrl={e.fileUrl} label={FOOD_SAFETY_EVIDENCE_LABELS[e.evidenceType]} />
           ))}
         </View>
+        {lacking.length ? (
+          <View accessibilityRole="alert" style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', padding: 12, marginTop: 12, borderRadius: radius.control, backgroundColor: colors.mangoTint }}>
+            <Icon sf="exclamationmark.triangle.fill" md="warning" size={16} color={colors.onMango} style={{ marginTop: 1 }} />
+            <Text style={[text.footnote, { flex: 1, color: colors.ink }]}>
+              Còn thiếu giấy tờ bắt buộc: {lacking.map((t) => FOOD_SAFETY_EVIDENCE_LABELS[t]).join(', ')}. Yêu cầu bổ sung trước khi chuyển cục kiểm tra.
+            </Text>
+          </View>
+        ) : null}
       </Section>
 
       {can('FORWARD') || can('REQUEST_INFO') || can('REJECT') ? (
@@ -339,7 +349,7 @@ export function WardFoodSafetyReviewScreen() {
             {can('REQUEST_INFO') ? <Button label="Yêu cầu bổ sung" variant="secondary" loading={busy('REQUEST_INFO')} disabled={decide.isPending} onPress={() => needReason() && decide.mutate('REQUEST_INFO')} style={{ flex: 1, paddingHorizontal: 12 }} /> : null}
             {can('REJECT') ? <Button label="Từ chối" variant="secondary" loading={busy('REJECT')} disabled={decide.isPending} onPress={() => needReason() && decide.mutate('REJECT')} style={{ flex: 1, paddingHorizontal: 12 }} /> : null}
           </View>
-          {can('FORWARD') ? <Button label="Chuyển cục kiểm tra" variant="sign" size={56} icon={{ sf: 'paperplane.fill', md: 'send' }} loading={busy('FORWARD')} disabled={decide.isPending || !department.trim()} onPress={() => needReason() && decide.mutate('FORWARD')} /> : null}
+          {can('FORWARD') ? <Button label="Chuyển cục kiểm tra" variant="sign" size={56} icon={{ sf: 'paperplane.fill', md: 'send' }} loading={busy('FORWARD')} disabled={decide.isPending || !department.trim() || lacking.length > 0} onPress={() => needReason() && decide.mutate('FORWARD')} /> : null}
         </WardDesk>
       ) : null}
 

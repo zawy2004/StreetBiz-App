@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 
@@ -179,6 +179,9 @@ export function TaxFilingsScreen() {
     <Screen gap={14} onRefresh={() => void declarations.refetch()} refreshing={declarations.isRefetching}>
       <Stack.Screen options={{ title: 'Thông báo & kê khai' }} />
       <Text style={[text.footnote, { color: colors.muted }]}>Các kỳ cần làm với cơ quan thuế và xác nhận bạn đã nộp.</Text>
+      <Pressable onPress={() => router.push('/vendor/finance/tax/guide' as Href)} accessibilityRole="button" style={{ minHeight: 40, justifyContent: 'center' }}>
+        <Text style={{ fontFamily: fonts.bold, fontSize: 14.5, color: colors.primary }}>Chưa biết khai thế nào? Xem số liệu và các bước</Text>
+      </Pressable>
       <YearTabs year={year} onChange={setYear} />
       {declarations.isPending ? (
         <ListSkeleton rows={3} height={150} />

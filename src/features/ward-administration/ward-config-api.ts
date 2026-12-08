@@ -16,6 +16,29 @@ export type PlacementIssue = {
 };
 export type PlacementCheck = { boundaryVerified: boolean; issues: PlacementIssue[] };
 
+/** One rental contract of a slot. Dates are `YYYY-MM-DD`; renewalCount: renewals approved on it. */
+export type WardSlotContract = {
+  contractId: number;
+  vendorName: string;
+  vendorPhone: string | null;
+  storefrontName: string | null;
+  contractStatus: 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED' | 'REVOKED' | (string & {});
+  startDate: string;
+  endDate: string;
+  renewalCount: number;
+};
+
+/** Who rents a slot: the running contract and what waits on it, and who rented it before. */
+export type WardSlotTenancy = {
+  current: WardSlotContract | null;
+  /** A renewal waiting on the running contract: the end date would move to proposedEndDate. */
+  openRenewal: { renewalId: number; status: string; requestedTermDays: number; currentEndDate: string; proposedEndDate: string; createdAt: string } | null;
+  /** A rental application waiting on the slot. */
+  openApplication: { applicationId: number; vendorName: string; status: string; requestedTermDays: number; createdAt: string } | null;
+  /** Earlier tenants, latest first. */
+  past: WardSlotContract[];
+};
+
 export type WardSlot = {
   slotId: number;
   slotCode: string;
@@ -133,7 +156,25 @@ export type WardZone = {
   eventEndDate: string | null;
   /** STANDARD only: % off the rent of a 3/6/12-month term; null = no discount. */
   quarterDiscountPercent: number | null;
+  /** How far either side of the zone's centre lines its area reaches: slots may only stand inside. */
+  areaHalfWidthMeters?: number;
+  /**
+   * The stretches of street the slot plan is drawn along, one plan each, in order (a zone on a
+   * street that bends, or in two places, has several). Empty = none drawn yet.
+   */
+  streetSegments?: ZoneStreetSegment[] | null;
 };
+
+export type ZoneStreetSegment = {
+  segmentId: number;
+  /** The stretch's centre line, start to end; side A is on the left going start -> end. */
+  axis: ZoneStreetAxis;
+  /** How many slot positions each side shows, spread evenly; null = not planned yet. */
+  plannedSlotsA: number | null;
+  plannedSlotsB: number | null;
+};
+
+export type ZoneStreetAxis = { startLatitude: number; startLongitude: number; endLatitude: number; endLongitude: number };
 
 export type UpsertZoneRequest = {
   zoneName: string;
@@ -280,6 +321,14 @@ export const wardConfigApi = {
     apiPut<WardZone>(`/ward/pricing-zones/${zoneId}`, request),
   deleteZone: (zone: WardZone) =>
     apiDelete<void>(`/ward/pricing-zones/${zone.zoneId}?${token(zone.versionToken)}`),
+  /** A new stretch at the end of the zone's list; the zone comes back with it. */
+  addStreetSegment: (zoneId: number, axis: ZoneStreetAxis, versionToken: string) =>
+    apiPost<WardZone>(`/ward/pricing-zones/${zoneId}/street-segments`, { axis, versionToken }),
+  /** Redraws a stretch and sets its positions per side (send the current ones to keep them). */
+  updateStreetSegment: (zoneId: number, segment: ZoneStreetSegment, versionToken: string) =>
+    apiPut<WardZone>(`/ward/pricing-zones/${zoneId}/street-segments/${segment.segmentId}`, { axis: segment.axis, plannedSlotsA: segment.plannedSlotsA, plannedSlotsB: segment.plannedSlotsB, versionToken }),
+  deleteStreetSegment: (zoneId: number, segmentId: number, versionToken: string) =>
+    apiDelete<WardZone>(`/ward/pricing-zones/${zoneId}/street-segments/${segmentId}?${token(versionToken)}`),
   previewZoneImpact: (
     zoneId: number,
     pricePerDay: number,
@@ -371,6 +420,8 @@ export const wardConfigApi = {
   ) => apiPost<WardSlot[]>('/ward/slot-grid/batch', request),
   slotHistory: (slotId: number) =>
     apiGet<ConfigHistoryEntry[]>(`/ward/slot-grid/${slotId}/history`),
+  /** Who rents the slot now, what waits on it, and who rented it before. */
+  slotTenancy: (slotId: number) => apiGet<WardSlotTenancy>(`/ward/slot-grid/${slotId}/tenancy`),
   createFeature: (input: StreetFeatureInput) =>
     apiPost<{ feature: WardStreetFeature; affectedSlots: PlacementIssue[] }>(
       '/ward/street-features',

@@ -43,6 +43,7 @@ import { useAnnounceArrival, useOrderTracking } from '../hooks/useOrderTracking'
 import { useCustomerOrder, useCustomerOrders, useRefreshAfterOrderMutation } from '../hooks/useOrders';
 import { buildTrackingSteps, TRACKING_HEADLINES, trackingProgress } from '../tracking/tracking-steps';
 import { useReadyNotice } from '../tracking/useReadyNotice';
+import { CustomerRefundCard } from './RefundScreens';
 import { COLLECTABLE_ORDER_STATUSES, TERMINAL_ORDER_STATUSES, type Order, type OrderStatus } from '../types/order.types';
 
 const go = (href: string) => router.push(href as Href);
@@ -617,7 +618,10 @@ export function CustomerOrderDetailScreen() {
       </ListGroup>
 
       {d.rejectionReason ? <StatusHeader tone="danger" title="Lý do quán từ chối" detail={d.rejectionReason} /> : null}
-      {refund ? (
+      {refund && d.paymentProvider === 'PAYOS' ? (
+        // Paid straight to the stall: the stall refunds by transfer and the buyer confirms it.
+        <CustomerRefundCard orderId={d.orderId} />
+      ) : refund ? (
         <StatusHeader
           tone={refund.tone === 'ok' ? 'ok' : refund.tone === 'danger' ? 'danger' : 'pending'}
           icon={{ sf: 'arrow.uturn.backward.circle.fill', md: 'currency_exchange' }}

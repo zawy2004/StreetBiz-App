@@ -20,7 +20,7 @@ jest.mock('expo-audio', () => ({
 }));
 jest.mock('expo-file-system', () => ({ File: jest.fn().mockImplementation(() => ({ delete: jest.fn() })) }));
 jest.mock('expo-speech', () => ({ speak: jest.fn(), stop: jest.fn() }));
-jest.mock('@/components/map/LeafletMap', () => ({ LeafletMap: () => null }));
+jest.mock('@/components/map/GoongMap', () => ({ GoongMap: () => null }));
 jest.mock('@/features/business-registrations/submit-registration', () => ({ submitRegistrationDraft: jest.fn() }));
 jest.mock('@/features/business-registrations/voice/voice-registration-api', () => ({
   voiceRegistrationApi: { turn: jest.fn(), confirm: jest.fn() },

@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, type Href } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Card, KeyValueList, StatTile } from '@/components/common/Blocks';
 import { Button } from '@/components/common/Button';
@@ -14,6 +13,7 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { TextField } from '@/components/forms/TextField';
+import { QrScanner, ScannerPanel } from '@/components/scan/QrScanner';
 import { Screen } from '@/components/layout/Screen';
 import { SegmentedControl } from '@/components/native/SegmentedControl';
 import { errorMessage } from '@/core/api';
@@ -28,34 +28,17 @@ import { orderKeys } from '../hooks/useOrders';
 import type { Order, SalesGroup } from '../types/order.types';
 
 const SCAN_REARM_MS = 1500;
-/** The dark of a camera that has not started yet (and around the permission prompt). */
-const VIEWFINDER_BG = '#0E151F';
-
-/** Four orange corner brackets around where the buyer's QR goes; mango while the server checks, red on a refusal. */
-function Brackets({ busy, failed }: { busy: boolean; failed: boolean }) {
-  const c = failed ? colors.danger : busy ? colors.sticker : colors.brand;
-  const arm = { position: 'absolute' as const, width: 46, height: 46, borderColor: c };
-  return (
-    <View style={{ width: 210, height: 210 }}>
-      <View style={[arm, { left: 0, top: 0, borderLeftWidth: 6, borderTopWidth: 6, borderTopLeftRadius: radius.card }]} />
-      <View style={[arm, { right: 0, top: 0, borderRightWidth: 6, borderTopWidth: 6, borderTopRightRadius: radius.card }]} />
-      <View style={[arm, { left: 0, bottom: 0, borderLeftWidth: 6, borderBottomWidth: 6, borderBottomLeftRadius: radius.card }]} />
-      <View style={[arm, { right: 0, bottom: 0, borderRightWidth: 6, borderBottomWidth: 6, borderBottomRightRadius: radius.card }]} />
-    </View>
-  );
-}
-
 /**
- * Quét mã nhận hàng (ORD-06), v5: the camera runs edge to edge with orange corner brackets; a
- * white sheet rises over it with the typed fallback. The code names the order, so one scan hands
+ * Quét mã nhận hàng (ORD-06): a full-screen scanner like a banking app's (dimmed outside a square
+ * frame, a QR from the photo library, the torch); "Nhập mã" opens the typed fallback. The code names the order, so one scan hands
  * it over; a second scan of the same code is refused by the server, which is the point. Handed
  * over, the top turns leaf green and the order comes back as its slip.
  */
 export function VendorPickupScanScreen() {
   const cache = useQueryClient();
   const online = useOnline();
-  const [permission, requestPermission] = useCameraPermissions();
   const [manual, setManual] = useState('');
+  const [typing, setTyping] = useState(false);
   const [handedOver, setHandedOver] = useState<Order | null>(null);
   const [tally, setTally] = useState(0);
   const lastScan = useRef<{ token: string; at: number } | null>(null);
@@ -72,7 +55,7 @@ export function VendorPickupScanScreen() {
     onError: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
   });
   const paused = handOver.isPending || !!handedOver || !online;
-  const onScanned = ({ data }: { data: string }) => {
+  const onScanned = (data: string) => {
     if (paused) return;
     const now = Date.now();
     // The camera reports the same code many times a second: one attempt per code until re-armed.
@@ -90,7 +73,7 @@ export function VendorPickupScanScreen() {
   if (handedOver) {
     return (
       <Screen padded={false} gap={20} footer={<Button label="Quét đơn tiếp theo" size={56} icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={reset} />}>
-        <Stack.Screen options={{ title: 'Đã giao đơn' }} />
+        <Stack.Screen options={{ title: 'Đã giao đơn', headerShown: true }} />
         <Signboard
           compact
           color={colors.leaf}
@@ -136,75 +119,59 @@ export function VendorPickupScanScreen() {
     );
   }
 
+  const scanError = handOver.isError && handOver.variables?.token ? errorMessage(handOver.error) : null;
+  const codeError = handOver.isError && handOver.variables?.code ? errorMessage(handOver.error) : null;
   return (
-    <Screen padded={false} gap={0}>
-      <Stack.Screen options={{ title: 'Quét mã nhận hàng' }} />
-      {/* The viewfinder, full bleed */}
-      <View style={{ minHeight: 340, backgroundColor: VIEWFINDER_BG }}>
-        {permission?.granted ? <CameraView style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={paused ? undefined : onScanned} /> : null}
-        <View pointerEvents="box-none" style={{ flex: 1, minHeight: 340, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingTop: 20, paddingBottom: 48, gap: 16 }}>
-          {!permission ? (
-            <ActivityIndicator color={colors.white} accessibilityLabel="Đang mở camera" />
-          ) : !permission.granted ? (
-            <View style={{ alignItems: 'center', gap: 12 }}>
-              <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-                <Icon sf="camera.fill" md="photo_camera" size={30} color={colors.white} />
-              </View>
-              <Text style={{ fontFamily: fonts.semibold, fontSize: 15.5, lineHeight: 22, color: colors.white, textAlign: 'center' }}>Cho phép dùng camera để quét mã nhận hàng của khách.</Text>
-              {permission.canAskAgain ? (
-                <Button label="Cho phép camera" onPress={() => void requestPermission()} />
-              ) : (
-                <Button label="Mở Cài đặt" onPress={() => void Linking.openSettings()} />
-              )}
+    <>
+      <Stack.Screen options={{ title: 'Quét mã nhận hàng', headerShown: false }} />
+      <QrScanner
+        title="Quét mã nhận hàng"
+        hint="Đưa mã QR của khách vào khung"
+        busyHint="Đang kiểm tra mã…"
+        busy={handOver.isPending}
+        failed={!!scanError}
+        active={!paused && !typing}
+        onScan={onScanned}
+        permissionText="Cho phép dùng camera để quét mã nhận hàng của khách."
+        onClose={() => (router.canGoBack() ? router.back() : router.replace('/vendor/orders' as Href))}
+        notice={
+          <>
+            {!online ? <Banner tone="warning">Mất kết nối. Mã cần được kiểm với máy chủ, chưa giao được.</Banner> : null}
+            {scanError ? (
+              <Banner tone="danger" title="Không giao được" action={{ label: 'Quét lại', onPress: reset }}>
+                {scanError}
+              </Banner>
+            ) : null}
+          </>
+        }
+        actions={[{ label: 'Nhập mã', icon: { sf: 'keyboard', md: 'keyboard' }, onPress: () => setTyping(true) }]}
+      >
+        <ScannerPanel visible={typing} title="Nhập mã khách đọc" onClose={() => setTyping(false)}>
+          <TextField
+            label="Mã nhận hàng"
+            hint="8 ký tự in dưới mã QR trên máy khách."
+            value={manual}
+            onChangeText={(v) => setManual(v.toUpperCase())}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="VD: 7K2M9QXP"
+            maxLength={12}
+            editable={!handOver.isPending}
+          />
+          <Button label="Xác nhận giao đơn" loading={handOver.isPending && !!handOver.variables?.code} disabled={!manual.trim() || !online} onPress={() => handOver.mutate({ code: manual.trim() })} />
+          {codeError ? <Banner tone="danger">{codeError}</Banner> : null}
+          <View style={{ flexDirection: 'row', gap: 12, padding: 16, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.brandTint, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon sf="questionmark" md="help" size={17} color={colors.primary} />
             </View>
-          ) : (
-            <>
-              <Brackets busy={handOver.isPending} failed={handOver.isError && !!handOver.variables?.token} />
-              <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 34, borderRadius: radius.full, backgroundColor: handOver.isPending ? colors.sticker : 'rgba(17, 28, 43, 0.72)' }}>
-                {handOver.isPending ? <ActivityIndicator size="small" color={colors.plate} /> : <Icon sf="qrcode.viewfinder" md="qr_code_scanner" size={16} color={colors.white} />}
-                <Text style={{ fontFamily: fonts.bold, fontSize: 13.5, color: handOver.isPending ? colors.plate : colors.white }}>
-                  {handOver.isPending ? 'Đang kiểm tra mã…' : 'Đưa mã QR của khách vào khung'}
-                </Text>
-              </View>
-            </>
-          )}
-        </View>
-      </View>
-
-      {/* The sheet that rises over the camera */}
-      <View style={{ marginTop: -26, borderTopLeftRadius: radius.pass, borderTopRightRadius: radius.pass, borderCurve: 'continuous', backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 12, gap: 16 }}>
-        <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line }} />
-        {!online ? <Banner tone="warning">Mất kết nối. Mã cần được kiểm với máy chủ, chưa giao được.</Banner> : null}
-        {handOver.isError && handOver.variables?.token ? (
-          <Banner tone="danger" title="Không giao được" action={{ label: 'Quét lại', onPress: reset }}>
-            {errorMessage(handOver.error)}
-          </Banner>
-        ) : null}
-        <Text accessibilityRole="header" style={{ fontFamily: fonts.heavy, fontSize: 19, lineHeight: 25, color: colors.ink }}>Hoặc nhập mã khách đọc</Text>
-        <TextField
-          label="Mã nhận hàng"
-          hint="8 ký tự in dưới mã QR trên máy khách."
-          value={manual}
-          onChangeText={(v) => setManual(v.toUpperCase())}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          placeholder="VD: 7K2M9QXP"
-          maxLength={12}
-          editable={!handOver.isPending}
-        />
-        <Button label="Xác nhận giao đơn" loading={handOver.isPending && !!handOver.variables?.code} disabled={!manual.trim() || !online} onPress={() => handOver.mutate({ code: manual.trim() })} />
-        {handOver.isError && handOver.variables?.code ? <Banner tone="danger">{errorMessage(handOver.error)}</Banner> : null}
-        <View style={{ flexDirection: 'row', gap: 12, padding: 16, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.brandTint, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon sf="questionmark" md="help" size={17} color={colors.primary} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>Khách không có mã?</Text>
+              <Text style={[text.footnote, { color: colors.muted }]}>Mở đơn trong bảng bếp và chọn “Khách không có mã?”. Lý do được ghi vào lịch sử đơn.</Text>
+            </View>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>Khách không có mã?</Text>
-            <Text style={[text.footnote, { color: colors.muted }]}>Mở đơn trong bảng bếp và chọn “Khách không có mã?”. Lý do được ghi vào lịch sử đơn.</Text>
-          </View>
-        </View>
-      </View>
-    </Screen>
+        </ScannerPanel>
+      </QrScanner>
+    </>
   );
 }
 

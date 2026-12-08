@@ -1,20 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { KeyValueList, Segments } from '@/components/common/Blocks';
 import { Button } from '@/components/common/Button';
 import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
-import { Sheet } from '@/components/common/Sheet';
-import { SheetOption } from '@/components/common/SheetOption';
 import { Banner } from '@/components/feedback/Banner';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
@@ -22,6 +17,7 @@ import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
 import { useFilePicker } from '@/components/forms/FileSourceSheet';
 import { TextField } from '@/components/forms/TextField';
+import { QrScanner, ScannerPanel } from '@/components/scan/QrScanner';
 import { Screen } from '@/components/layout/Screen';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { StepProgress } from '@/components/native/StepFlow';
@@ -40,7 +36,9 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Pass, Plate, RoundButton, Signboard, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
 import { GeofenceDrift } from '../components/GeofenceDrift';
+import { PatrolHeatmap } from '../components/PatrolHeatmap';
 import { AiSuggestionCard } from '../components/ReviewParts';
+import { ViolationTargetPicker, type PickedTarget } from '../components/ViolationTargetPicker';
 import { daysUntil, parseFineBracket, vnDateOf } from '../violation-utils';
 import { complianceApi, violationTypeLabels, wardApi, type InspectPermitResult, type WardViolationDetail } from '../ward-api';
 
@@ -58,20 +56,20 @@ async function quickPosition() {
 }
 
 /**
- * W10 Tuần tra (WARD-11, BR-39), v5 (screens/v5/ward-patrol.md): the camera fills the top of the
- * screen under the status bar, with the patrol's sign lettering and orange corner brackets; a
- * white sheet rises over it with the typed code, the optional scene photo and "Kiểm tra". Every
+ * W10 Tuần tra (WARD-11, BR-39): the camera fills the whole screen like a banking app's scanner
+ * (dimmed outside a square frame, a QR from the photo library, the torch). "Nhập mã" opens a panel
+ * with the typed code, the optional scene photo and "Kiểm tra"; "Lập biên bản" writes a report
+ * without a code; the chart button opens the patrol statistics. Every
  * check is a live server lookup, never cached. A scene photo lets the server's [AI] vision check
  * the bay edge; it only advises. The verdict paints the whole top of the screen green or red.
  */
 export function PermitScanScreen() {
-  const insets = useSafeAreaInsets();
   useLightStatusBar();
   const online = useOnline();
-  const [permission, requestPermission] = useCameraPermissions();
   const picker = useFilePicker();
   const [code, setCode] = useState('');
   const [photo, setPhoto] = useState<PickedFile | null>(null);
+  const [panel, setPanel] = useState<'code' | 'stats' | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const last = useRef<{ v: string; at: number } | null>(null);
   const inspect = useMutation({
@@ -87,7 +85,7 @@ export function PermitScanScreen() {
   });
   const result = inspect.data;
   const scanning = !result && !inspect.isPending && online;
-  const onScanned = ({ data }: { data: string }) => {
+  const onScanned = (data: string) => {
     const now = Date.now();
     if (!scanning || (last.current?.v === data && now - last.current.at < 3000)) return;
     last.current = { v: data, at: now };
@@ -98,6 +96,7 @@ export function PermitScanScreen() {
     inspect.reset();
     setCode('');
     setPhoto(null);
+    setPanel(null);
     last.current = null;
   };
 
@@ -112,70 +111,51 @@ export function PermitScanScreen() {
     );
   }
 
-  const cameraHeight = 300 + insets.top;
+  const errorText = inspect.isError ? errorMessage(inspect.error) : null;
+  const pickPhoto = async () => {
+    const f = await picker.pick('Ảnh hiện trường', false);
+    if (f) setPhoto(f);
+  };
   return (
-    <View style={{ flex: 1, backgroundColor: VIEWFINDER_BG }}>
+    <>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
-        {/* The viewfinder, full bleed */}
-        <View style={{ height: cameraHeight, backgroundColor: VIEWFINDER_BG }}>
-          {permission?.granted ? (
-            <>
-              <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanning ? onScanned : undefined} />
-              {/* A scrim so the white title reads over any street scene */}
-              <LinearGradient pointerEvents="none" colors={['rgba(14, 21, 31, 0.78)', 'rgba(14, 21, 31, 0)']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 110 }} />
-            </>
-          ) : null}
-          <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, paddingTop: insets.top + 8, paddingHorizontal: 20, paddingBottom: 44 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[sign.title, { color: colors.white }]}>
-                TUẦN TRA
-              </Text>
-              <RoundButton icon={{ sf: 'doc.plaintext.fill', md: 'article' }} label="Biên bản vi phạm đã lập" onPress={() => go('/ward/patrol/violations')} />
-            </View>
-            <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              {permission?.granted ? (
-                <Brackets busy={inspect.isPending} />
-              ) : !permission ? null : (
-                <View style={{ alignItems: 'center', gap: 12, paddingHorizontal: 12 }}>
-                  <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon sf="camera.fill" md="photo_camera" size={30} color={colors.white} />
-                  </View>
-                  <Text style={{ fontFamily: fonts.semibold, fontSize: 15.5, lineHeight: 22, color: colors.white, textAlign: 'center' }}>
-                    Cho phép camera để quét giấy phép QR của quầy.
-                  </Text>
-                  {permission.canAskAgain ? (
-                    <Button label="Cho phép camera" onPress={() => void requestPermission()} />
-                  ) : (
-                    <Button label="Mở Cài đặt" onPress={() => void Linking.openSettings()} />
-                  )}
-                </View>
-              )}
-            </View>
-            {permission?.granted ? (
-              <View pointerEvents="none" style={{ alignItems: 'center' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 34, borderRadius: 17, backgroundColor: inspect.isPending ? colors.sticker : 'rgba(17, 28, 43, 0.72)' }}>
-                  {inspect.isPending ? <ActivityIndicator size="small" color={colors.plate} /> : <Icon sf="qrcode.viewfinder" md="qr_code_scanner" size={16} color={colors.white} />}
-                  <Text style={{ fontFamily: fonts.bold, fontSize: 13.5, color: inspect.isPending ? colors.plate : colors.white }}>
-                    {inspect.isPending ? 'Đang kiểm tra với máy chủ…' : 'Đưa QR giấy phép vào khung'}
-                  </Text>
-                </View>
-              </View>
+      <QrScanner
+        title="Tuần tra"
+        hint="Đưa QR giấy phép vào khung"
+        busyHint="Đang kiểm tra với máy chủ…"
+        busy={inspect.isPending}
+        failed={inspect.isError}
+        active={scanning && panel === null}
+        onScan={onScanned}
+        permissionText="Cho phép camera để quét giấy phép QR của quầy."
+        headerRight={
+          <>
+            <RoundButton icon={{ sf: 'chart.bar.fill', md: 'insights' }} label="Thống kê tuần tra" onPress={() => setPanel('stats')} />
+            <RoundButton icon={{ sf: 'doc.plaintext.fill', md: 'article' }} label="Biên bản vi phạm đã lập" onPress={() => go('/ward/patrol/violations')} />
+          </>
+        }
+        notice={
+          <>
+            {!online ? <Banner tone="warning">Mất kết nối. Giấy phép chỉ được kiểm tra trực tiếp với máy chủ.</Banner> : null}
+            {errorText && panel !== 'code' ? <Banner tone="danger" action={{ label: 'Thử lại', onPress: again }}>{errorText}</Banner> : null}
+            {photo ? (
+              <Pressable onPress={() => setPanel('code')} accessibilityRole="button" style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 34, borderRadius: radius.full, backgroundColor: 'rgba(17, 28, 43, 0.72)' }}>
+                <Icon sf="camera.fill" md="photo_camera" size={15} color={colors.white} />
+                <Text style={{ fontFamily: fonts.semibold, fontSize: 13, color: colors.white }}>Đã kèm ảnh hiện trường</Text>
+              </Pressable>
             ) : null}
-          </View>
-        </View>
-
-        {/* The sheet that rises over the camera */}
-        <View style={{ flexGrow: 1, marginTop: -26, borderTopLeftRadius: radius.pass, borderTopRightRadius: radius.pass, borderCurve: 'continuous', backgroundColor: colors.bg, padding: 20, paddingTop: 12, gap: 16 }}>
-          <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line }} />
-          {!online ? <Banner tone="warning">Mất kết nối. Giấy phép chỉ được kiểm tra trực tiếp với máy chủ.</Banner> : null}
-          {inspect.isError ? <Banner tone="danger" action={{ label: 'Thử lại', onPress: again }}>{errorMessage(inspect.error)}</Banner> : null}
-          <TextField label="Hoặc nhập mã in trên giấy phép" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} placeholder="VD: SB-HC1-2026-0815" hint="Dán được cả mã SBP1 và đường link dưới mã QR bảng giá." icon={{ sf: 'number', md: 'tag' }} />
+          </>
+        }
+        actions={[
+          { label: 'Nhập mã', icon: { sf: 'keyboard', md: 'keyboard' }, onPress: () => setPanel('code') },
+          { label: 'Lập biên bản', icon: { sf: 'square.and.pencil', md: 'edit_document' }, onPress: () => go('/ward/patrol/violations/new') },
+        ]}
+      >
+        <ScannerPanel visible={panel === 'code'} title="Nhập mã giấy phép" onClose={() => setPanel(null)}>
+          {errorText ? <Banner tone="danger">{errorText}</Banner> : null}
+          <TextField label="Mã in trên giấy phép" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} placeholder="VD: SB-HC1-2026-0815" hint="Dán được cả mã SBP1 và đường link dưới mã QR bảng giá." icon={{ sf: 'number', md: 'tag' }} />
           <Pressable
-            onPress={async () => {
-              const f = await picker.pick('Ảnh hiện trường', false);
-              if (f) setPhoto(f);
-            }}
+            onPress={() => void pickPhoto()}
             accessibilityRole="button"
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: pressed ? colors.sunken : colors.card, boxShadow: shadow.card })}
           >
@@ -184,34 +164,20 @@ export function PermitScanScreen() {
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>{photo ? 'Đã chọn ảnh hiện trường' : 'Ảnh hiện trường (không bắt buộc)'}</Text>
-              <Text style={[text.footnote, { color: colors.muted }]}>[AI] gợi ý quầy có lấn ra ngoài ô hay không. Chỉ để tham khảo.</Text>
+              <Text style={[text.footnote, { color: colors.muted }]}>[AI] gợi ý quầy có lấn ra ngoài ô hay không. Chỉ để tham khảo. Ảnh cũng đi kèm lần quét QR tiếp theo.</Text>
             </View>
             <Icon sf={photo ? 'arrow.triangle.2.circlepath' : 'plus'} md={photo ? 'sync' : 'add'} size={16} color={colors.muted} />
           </Pressable>
           <Button label="Kiểm tra" variant="sign" size={56} icon={{ sf: 'checkmark.shield.fill', md: 'verified_user' }} loading={inspect.isPending} disabled={!code.trim() || !online} onPress={() => inspect.mutate(code.trim())} />
-          <Button label="Lập biên bản không quét mã" variant="secondary" icon={{ sf: 'square.and.pencil', md: 'edit_document' }} onPress={() => go('/ward/patrol/violations/new')} />
+        </ScannerPanel>
+        <ScannerPanel visible={panel === 'stats'} title="Thống kê tuần tra" onClose={() => setPanel(null)}>
+          {/* 7.5: when and where violations happen, from the ward's own records (no AI). */}
+          <PatrolHeatmap />
           {env.enableAiCompliance ? <GeofenceDrift /> : null}
-        </View>
-      </ScrollView>
+        </ScannerPanel>
+      </QrScanner>
       {picker.sheet}
-    </View>
-  );
-}
-
-/** The dark of a camera that has not started yet (and around the permission prompt). */
-const VIEWFINDER_BG = '#0E151F';
-
-/** Four orange corner brackets around where the QR goes; mango while the server answers. */
-function Brackets({ busy }: { busy: boolean }) {
-  const c = busy ? colors.sticker : colors.brand;
-  const arm = { position: 'absolute' as const, width: 46, height: 46, borderColor: c };
-  return (
-    <View style={{ width: 210, height: 210 }}>
-      <View style={[arm, { left: 0, top: 0, borderLeftWidth: 6, borderTopWidth: 6, borderTopLeftRadius: 22 }]} />
-      <View style={[arm, { right: 0, top: 0, borderRightWidth: 6, borderTopWidth: 6, borderTopRightRadius: 22 }]} />
-      <View style={[arm, { left: 0, bottom: 0, borderLeftWidth: 6, borderBottomWidth: 6, borderBottomLeftRadius: 22 }]} />
-      <View style={[arm, { right: 0, bottom: 0, borderRightWidth: 6, borderBottomWidth: 6, borderBottomRightRadius: 22 }]} />
-    </View>
+    </>
   );
 }
 
@@ -450,25 +416,12 @@ export function RecordViolationScreen() {
   const report = source.data;
   const fixedVendor = params.vendorId ? Number(params.vendorId) : (report?.vendorId ?? undefined);
   const picker = useFilePicker();
-  const vendors = useQuery({
-    queryKey: ['ward', 'violation-vendors'],
-    queryFn: () => complianceApi.listEnrollments('APPROVED'),
-    // A violation is recorded against the household, and one household may hold several
-    // approved registrations: list each household once, with all its business names.
-    select: (items) => {
-      const byVendor = new Map<number, (typeof items)[number]>();
-      for (const i of items) {
-        const seen = byVendor.get(i.vendorId);
-        byVendor.set(i.vendorId, seen ? { ...seen, displayName: `${seen.displayName} · ${i.displayName}` } : i);
-      }
-      return [...byVendor.values()];
-    },
-    enabled: !fixedVendor && (!sourceId || source.isFetched),
-  });
   const schedules = useQuery({ queryKey: ['ward', 'penalty-schedules', 'today'], queryFn: () => complianceApi.listPenaltySchedules() });
-  const [pickedVendor, setVendorId] = useState<number | undefined>();
-  const vendorId = fixedVendor ?? pickedVendor;
-  const [vendorSheet, setVendorSheet] = useState(false);
+  // Searched on the server (ViolationTargetPicker); nothing is chosen for the officer, so a record
+  // never lands on the first name of a list. A picked slot names its own contract and slot.
+  const [picked, setPicked] = useState<PickedTarget | null>(null);
+  const pickedHousehold = picked?.kind === 'household' ? picked : null;
+  const vendorId = fixedVendor ?? pickedHousehold?.vendorId;
   const [typeCode, setTypeCode] = useState<string | null>(null);
   // Untouched (null), the description is the report's own account; once typed in, the officer's.
   const [typedDescription, setDescription] = useState<string | null>(null);
@@ -482,19 +435,21 @@ export function RecordViolationScreen() {
   // The report's suggested type (rule-based, not AI) leads only when this ward can record it.
   const suggested = report?.suggestedViolationType;
   const suggestedAvailable = suggested ? (types.length ? types.some((t) => t.violationType === suggested) : suggested in violationTypeLabels) : false;
-  const chosenType = typeCode ?? (suggestedAvailable ? suggested! : undefined) ?? types[0]?.violationType ?? 'UNAUTHORIZED_BUSINESS_USE';
+  // Only the officer's tap or the report's own suggestion chooses: no first-row default.
+  const chosenType = typeCode ?? (suggestedAvailable ? suggested! : undefined);
   const schedule = types.find((s) => s.violationType === chosenType);
-  const vendorName = report?.vendorName && report.vendorId === fixedVendor ? report.vendorName : fixedVendor ? `Mã hộ ${fixedVendor}` : vendors.data?.find((v) => v.vendorId === vendorId)?.displayName;
-  const slotId = params.slotId ? Number(params.slotId) : (report?.slotId ?? undefined);
+  const vendorName = report?.vendorName && report.vendorId === fixedVendor ? report.vendorName : fixedVendor ? `Mã hộ ${fixedVendor}` : undefined;
+  const slotId = pickedHousehold?.slot?.slotId ?? (params.slotId ? Number(params.slotId) : (report?.slotId ?? undefined));
+  const contractId = pickedHousehold?.slot?.contractId ?? (params.contractId ? Number(params.contractId) : undefined);
 
   const submit = useMutation({
     mutationFn: async () => {
       const evidence = photo ? await complianceApi.uploadEvidence(photo) : undefined;
       return complianceApi.recordViolation({
-        contractId: params.contractId ? Number(params.contractId) : undefined,
+        contractId,
         slotId,
         vendorId,
-        violationType: chosenType,
+        violationType: chosenType!,
         description: description.trim(),
         // A new scene photo replaces the reporter's; otherwise the report's own photo is the evidence.
         evidenceUrl: evidence?.fileUrl ?? report?.evidenceUrl ?? undefined,
@@ -521,7 +476,8 @@ export function RecordViolationScreen() {
     },
   });
   const send = () => {
-    if (!vendorId) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
+    if (!vendorId && !slotId && !picked) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
+    if (!chosenType) return showToast('Chọn hành vi vi phạm.', 'error');
     if (!description.trim()) return showToast('Mô tả hành vi tại hiện trường.', 'error');
     submit.mutate();
   };
@@ -560,19 +516,21 @@ export function RecordViolationScreen() {
         ) : null}
 
         <Heading title="Hộ kinh doanh vi phạm" />
-        <Pressable
-          disabled={!!fixedVendor}
-          onPress={() => setVendorSheet(true)}
-          accessibilityRole="button"
-          accessibilityLabel={vendorName ? `Hộ kinh doanh vi phạm: ${vendorName}` : 'Chọn hộ kinh doanh vi phạm'}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: pressed ? colors.signTint : vendorId ? colors.card : colors.mangoTint, borderWidth: vendorId ? 0 : 2, borderStyle: 'dashed', borderColor: colors.mango, boxShadow: vendorId ? shadow.card : undefined })}
-        >
-          <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: vendorId ? colors.signTint : colors.white, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon sf="person.crop.square.fill" md="badge" size={23} color={vendorId ? colors.sign : colors.onMango} />
+        {fixedVendor ? (
+          // Fixed by the permit check or the report: shown, not changed here.
+          <View
+            accessible
+            accessibilityLabel={`Hộ kinh doanh vi phạm: ${vendorName}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}
+          >
+            <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.signTint, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon sf="person.crop.square.fill" md="badge" size={23} color={colors.sign} />
+            </View>
+            <Text style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 16.5, lineHeight: 22, color: colors.ink }}>{vendorName}</Text>
           </View>
-          <Text style={{ flex: 1, fontFamily: fonts.heavy, fontSize: 16.5, lineHeight: 22, color: vendorId ? colors.ink : colors.onMango }}>{vendorName ?? 'Chọn hộ kinh doanh'}</Text>
-          {!fixedVendor ? <Icon sf="chevron.down" md="expand_more" size={15} color={colors.muted} /> : null}
-        </Pressable>
+        ) : (
+          <ViolationTargetPicker value={picked} onChange={setPicked} />
+        )}
 
         <Heading title="Hành vi vi phạm" />
         {schedules.isPending ? (
@@ -659,12 +617,6 @@ export function RecordViolationScreen() {
           {explanationRequired ? <Segments value={explanationMethod} onChange={setExplanationMethod} options={[{ key: 'WRITTEN', label: 'Bằng văn bản' }, { key: 'DIRECT', label: 'Trực tiếp' }]} /> : null}
         </Panel>
       </Screen>
-      <Sheet visible={vendorSheet} onClose={() => setVendorSheet(false)} title="Hộ kinh doanh">
-        {vendors.isPending ? <ListSkeleton rows={3} height={52} /> : null}
-        {(vendors.data ?? []).map((v, i, all) => (
-          <SheetOption key={v.vendorId} title={v.displayName} subtitle={v.ownerName} selected={v.vendorId === vendorId} last={i === all.length - 1} onPress={() => { setVendorId(v.vendorId); setVendorSheet(false); }} />
-        ))}
-      </Sheet>
       {picker.sheet}
     </View>
   );

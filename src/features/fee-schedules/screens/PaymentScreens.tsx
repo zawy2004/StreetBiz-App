@@ -367,16 +367,23 @@ export function PenaltyPaymentScreen() {
         rows={[
           fine.slotCode ? { label: 'Ô vỉa hè', value: <Plate code={fine.slotCode} /> } : null,
           fine.decisionNumber ? { label: 'Quyết định', value: fine.decisionNumber, mono: true } : null,
+          fine.amountBeforeRelief ? { label: 'Đã giảm từ', value: `${formatVnd(fine.amountBeforeRelief)}${fine.reliefDecisionNumber ? ` (QĐ ${fine.reliefDecisionNumber})` : ''}` } : null,
+          unpaid && fine.dueDate ? { label: 'Hạn nộp', value: formatVietnamDate(fine.dueDate) } : null,
           fine.wardName ? { label: 'Phường', value: fine.wardName } : null,
           { label: 'Lập ngày', value: formatVietnamDate(fine.issuedAt) },
         ]}
         pill={paid ? { label: 'Đã nộp', tone: 'ok' } : unpaid ? { label: 'Chưa nộp', tone: 'danger' } : { label: statusLabel(fine.penaltyStatus).label, tone: 'neutral' }}
       />
+      {unpaid && fine.daysLate ? (
+        <Banner tone="warning" title={`Đã quá hạn ${fine.daysLate} ngày`}>
+          {`Nộp chậm phải nộp thêm 0,05% tiền phạt cho mỗi ngày chậm (Điều 78 Luật XLVPHC)${fine.lateAmount ? `, tạm tính ${formatVnd(fine.lateAmount)}` : ''}.`}
+        </Banner>
+      ) : null}
       {fine.latestReceipt ? <ReceiptStatus receipt={fine.latestReceipt} /> : null}
       {paid ? <Banner tone="success">Phường đã ghi nhận khoản phạt này là đã nộp. Hoá đơn nằm trong mục Hoá đơn.</Banner> : null}
       {fine.canSubmit ? (
         <>
-          <TreasuryGuide instructions={fine.instructions} />
+          <TreasuryGuide instructions={fine.instructions} account={fine.treasuryAccount} transferContent={fine.transferContent} />
           <ReceiptForm penaltyId={penaltyId} issuedAt={fine.issuedAt} />
         </>
       ) : null}

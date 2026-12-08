@@ -9,7 +9,7 @@ import { Button } from '@/components/common/Button';
 import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { KerbStrip } from '@/components/common/KerbStrip';
-import { ProtectedFileTile } from '@/components/common/ProtectedFile';
+import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
@@ -21,7 +21,7 @@ import { StatusHeader } from '@/components/native/StatusHeader';
 import { StatusPill } from '@/components/status/StatusPill';
 import { errorMessage, vendorRegistrationApi } from '@/core/api';
 import { apiAssetUrl } from '@/core/api/asset-url';
-import { FOOD_SAFETY_EVIDENCE_LABELS, foodSafetyApi, type FoodSafetyApplication, type FoodSafetyEvidenceType } from '@/core/api/food-safety-api';
+import { FOOD_SAFETY_EVIDENCE_HINTS, FOOD_SAFETY_EVIDENCE_LABELS, foodSafetyApi, type FoodSafetyApplication, type FoodSafetyEvidenceType } from '@/core/api/food-safety-api';
 import { sellerStoreApi } from '@/core/api/seller-store-api';
 import type { PickedFile } from '@/core/api/upload';
 import { statusLabel } from '@/core/constants/status-labels';
@@ -29,10 +29,11 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { PhotoTile } from '@/ui';
 import { formatVietnamDate } from '@/utils/format';
 import { formatDay } from '../format';
-import { daysLeft, groupApplications, RECOMMENDED_EVIDENCE, stepStates, validitySpan, waitingText, type StepState } from '../view';
+import { daysLeft, groupApplications, missingEvidence, REQUIRED_EVIDENCE, stepStates, validitySpan, waitingText, type StepState } from '../view';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const MAX_EVIDENCE = 10;
+// Five required documents plus a health and a training paper for each food handler.
+const MAX_EVIDENCE = 20;
 const ROUTE_STEPS = ['Gửi phường', 'Chuyển cục ATTP', 'Có kết quả'] as const;
 
 /** The road an ATTP file travels, drawn once at the top: you, the ward, the department. */
@@ -301,13 +302,20 @@ export function FoodSafetyApplyScreen() {
     setNote(existing.data.vendorNote ?? '');
     setAttachments(existing.data.evidence.map((e) => ({ evidenceType: e.evidenceType, fileUrl: e.fileUrl, preview: null })));
   }
-  const [evidenceType, setEvidenceType] = useState<FoodSafetyEvidenceType>('CERTIFICATE');
+  const [evidenceType, setEvidenceType] = useState<FoodSafetyEvidenceType>('APPLICATION_FORM');
   const [fileError, setFileError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<'pdf' | 'docx' | null>(null);
 
   const upload = useMutation({
-    mutationFn: (file: PickedFile) => vendorRegistrationApi.uploadEvidenceFile(file),
-    onSuccess: (result, file) => setAttachments((prev) => [...prev, { evidenceType, fileUrl: result.fileUrl, preview: file.type.startsWith('image/') ? file.uri : null }]),
+    mutationFn: ({ file }: { file: PickedFile; type: FoodSafetyEvidenceType }) => vendorRegistrationApi.uploadEvidenceFile(file),
+    onSuccess: (result, { file, type }) => {
+      const added = { evidenceType: type, fileUrl: result.fileUrl, preview: file.type.startsWith('image/') ? file.uri : null };
+      setAttachments((prev) => [...prev, added]);
+      // Move on to the next required document still missing, so adding files in a row fills the dossier.
+      const next = missingEvidence([...attachments, added].map((a) => a.evidenceType))[0];
+      if (next) setEvidenceType(next);
+    },
     onError: (error) => setFileError(errorMessage(error)),
   });
   const submit = useMutation({
@@ -370,15 +378,26 @@ export function FoodSafetyApplyScreen() {
     const file = await picker.pick(FOOD_SAFETY_EVIDENCE_LABELS[evidenceType], true);
     if (!file) return;
     if (file.size != null && file.size > MAX_FILE_BYTES) return setFileError('File lớn hơn 5 MB. Chọn file nhỏ hơn.');
-    upload.mutate(file);
+    upload.mutate({ file, type: evidenceType });
   };
   const send = () => {
     setFormError(null);
     if (selected.size === 0) return setFormError('Chọn ít nhất một món.');
-    if (attachments.length === 0) return setFormError('Đính kèm ít nhất một giấy tờ.');
+    const lacking = missingEvidence(attachments.map((a) => a.evidenceType));
+    if (lacking.length) return setFormError(`Hồ sơ còn thiếu: ${lacking.map((t) => FOOD_SAFETY_EVIDENCE_LABELS[t]).join('; ')}.`);
     submit.mutate();
   };
   const haveTypes = new Set(attachments.map((a) => a.evidenceType));
+  // The application form, prefilled for this stall and the dishes picked so far.
+  const openForm = async (format: 'pdf' | 'docx') => {
+    setDownloading(format);
+    await shareProtectedFile(
+      foodSafetyApi.applicationFormPath(storeId!, [...selected], format),
+      `DonDeNghiATTP_${storeId}.${format}`,
+      format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    setDownloading(null);
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -462,7 +481,55 @@ export function FoodSafetyApplyScreen() {
         )}
 
         <View style={{ height: 6 }} />
-        <Part n={2} title="Giấy tờ đính kèm" note="Ảnh rõ nét hoặc file PDF, tối đa 5 MB mỗi file." />
+        <Part n={2} title="Giấy tờ đính kèm" note="Ảnh rõ nét hoặc file PDF, tối đa 5 MB mỗi file. Giấy sức khỏe và tập huấn nộp một bản cho mỗi người trực tiếp chế biến, bán hàng." />
+        <View accessibilityLabel="Giấy tờ bắt buộc" style={{ gap: 8 }}>
+          <Text style={[text.footnote, { color: colors.muted }]}>Bắt buộc theo Điều 36 NĐ 15/2018/NĐ-CP:</Text>
+          {REQUIRED_EVIDENCE.map((t) => (
+            <View key={t} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+              <Icon
+                sf={haveTypes.has(t) ? 'checkmark.circle.fill' : 'circle'}
+                md={haveTypes.has(t) ? 'check_circle' : 'radio_button_unchecked'}
+                size={18}
+                color={haveTypes.has(t) ? colors.leaf : colors.muted}
+                style={{ marginTop: 1 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={[text.subhead, { color: colors.ink }]} accessibilityLabel={`${FOOD_SAFETY_EVIDENCE_LABELS[t]}: ${haveTypes.has(t) ? 'đã có' : 'chưa có'}`}>
+                  {FOOD_SAFETY_EVIDENCE_LABELS[t]}
+                </Text>
+                <Text style={[text.footnote, { color: colors.muted }]}>{FOOD_SAFETY_EVIDENCE_HINTS[t]}</Text>
+                {t === 'APPLICATION_FORM' ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 4 }}>
+                    {(['pdf', 'docx'] as const).map((format) => (
+                      <Pressable
+                        key={format}
+                        onPress={() => void openForm(format)}
+                        disabled={downloading !== null}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, opacity: downloading !== null ? 0.6 : 1 }}
+                      >
+                        <Icon sf="arrow.down.doc" md="download" size={15} color={colors.primary} />
+                        <Text style={[text.footnote, { color: colors.primary, fontFamily: fonts.bold }]}>
+                          {downloading === format ? 'Đang tải…' : `Tải mẫu đơn (${format === 'pdf' ? 'PDF' : 'Word'})`}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          ))}
+        </View>
+        <View accessibilityLabel="Cách đính kèm giấy tờ" style={{ gap: 2, padding: 12, borderRadius: radius.control, backgroundColor: colors.sunken }}>
+          {[
+            '1. Chọn loại giấy tờ bên dưới (hệ thống tự chọn giấy còn thiếu).',
+            '2. Bấm "Thêm" và chọn ảnh chụp hoặc file PDF của đúng giấy đó.',
+            '3. Lặp lại đến khi đủ 5 giấy bắt buộc; giấy sức khỏe và tập huấn thêm một bản cho mỗi người.',
+          ].map((step) => (
+            <Text key={step} style={[text.footnote, { color: colors.ink }]}>{step}</Text>
+          ))}
+        </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {(Object.keys(FOOD_SAFETY_EVIDENCE_LABELS) as FoodSafetyEvidenceType[]).map((t) => (
             <Chip
@@ -482,9 +549,9 @@ export function FoodSafetyApplyScreen() {
             <Text style={[text.footnote, { flex: 1, color: colors.onDanger }]}>{fileError}</Text>
           </View>
         ) : null}
-        {RECOMMENDED_EVIDENCE.some((t) => !haveTypes.has(t)) ? (
+        {REQUIRED_EVIDENCE.some((t) => !haveTypes.has(t)) ? (
           <Text style={[text.footnote, { color: colors.muted }]}>
-            Phường thường cần: {RECOMMENDED_EVIDENCE.filter((t) => !haveTypes.has(t)).map((t) => FOOD_SAFETY_EVIDENCE_LABELS[t]).join(', ')}.
+            Còn thiếu: {REQUIRED_EVIDENCE.filter((t) => !haveTypes.has(t)).map((t) => FOOD_SAFETY_EVIDENCE_LABELS[t]).join(', ')}.
           </Text>
         ) : null}
         {attachments.length > 0 ? (

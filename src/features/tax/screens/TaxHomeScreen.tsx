@@ -195,6 +195,7 @@ export function TaxHomeScreen() {
             <MonthBars months={data.months} />
           </TaxCard>
           <LinkCard icon={{ sf: 'book.closed.fill', md: 'menu_book' }} label="Sổ doanh thu" hint="Xem từng ngày, ghi bán trực tiếp" onPress={() => go('/vendor/finance/tax/ledger')} />
+          <LinkCard icon={{ sf: 'list.bullet.clipboard.fill', md: 'checklist' }} label="Hướng dẫn khai, nộp thuế" hint="Số liệu từng kỳ, các bước trên eTax Mobile" onPress={() => go('/vendor/finance/tax/guide')} />
           <LinkCard icon={{ sf: 'doc.text.fill', md: 'assignment' }} label="Thông báo & kê khai" hint="Các kỳ phải làm, xác nhận đã nộp" onPress={() => go('/vendor/finance/tax/filings')} />
           <LinkCard icon={{ sf: 'function', md: 'calculate' }} label="Ước tính thuế" hint="Số tham khảo theo doanh thu" onPress={() => go('/vendor/finance/tax/estimate')} />
           <LinkCard icon={{ sf: 'gearshape.fill', md: 'settings' }} label="Mã số thuế & quyền riêng tư" hint="Phường chỉ thấy doanh thu khi bạn đồng ý" onPress={() => go('/vendor/finance/tax/settings')} />
