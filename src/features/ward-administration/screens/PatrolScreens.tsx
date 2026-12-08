@@ -29,6 +29,7 @@ import type { PickedFile } from '@/core/api/upload';
 import { statusLabel } from '@/core/constants/status-labels';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { detectPosition } from '@/features/buyer-discovery/geolocation';
+import { surveyRows, surveySourceNote } from '@/features/sidewalk-slots/slot-survey';
 import { parsePermitQr } from '@/features/digital-permits/permit-qr-text';
 import { useOnline } from '@/features/orders/components/order-display';
 import { violationDescriptionFromReport } from '@/features/vendor-reports/report-view';
@@ -262,6 +263,12 @@ function InspectVerdict({ result: r, checkedAt, onAgain }: { result: InspectPerm
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
         {r.locationWarning ? <Banner tone={r.isLocationMatched ? 'info' : 'warning'} title="Vị trí (hệ thống, không phải AI)">{r.locationWarning}</Banner> : null}
         {!ownWard ? <Banner tone="neutral">Ô này thuộc phường khác: chỉ xem hiệu lực, việc xử lý là của phường đó.</Banner> : null}
+        {r.survey ? (
+          <View style={{ gap: 6 }}>
+            <Heading title="Số đo ô và mốc đối chiếu" note={surveySourceNote(r.survey)} />
+            <KeyValueList rows={surveyRows(r.survey)} />
+          </View>
+        ) : null}
         {r.aiVisionResult ? (
           <AiSuggestionCard title={r.aiVisionResult.detectedEncroachment ? `Có thể lấn chiếm ~${r.aiVisionResult.encroachmentDistanceCm} cm` : 'Không thấy dấu hiệu lấn chiếm'} aiLogId={r.aiVisionResult.isAiGenerated ? r.aiVisionResult.aiLogId : null}>
             <Text style={[text.footnote, { color: colors.ink }]}>{r.aiVisionResult.analysis}</Text>

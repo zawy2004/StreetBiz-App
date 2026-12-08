@@ -19,6 +19,7 @@ import { statusLabel } from '@/core/constants/status-labels';
 import { AmenityRow, RentFigure } from '@/features/sidewalk-slots/components/SlotParts';
 import { contractProgress, splitContracts } from '@/features/sidewalk-slots/my-slots-view';
 import { formatAreaSqm, formatHours, formatSize } from '@/features/sidewalk-slots/slot-format';
+import { surveyRows, surveySourceNote } from '@/features/sidewalk-slots/slot-survey';
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, tabular, text } from '@/theme';
 import { Pass } from '@/ui';
@@ -279,6 +280,16 @@ export function ContractDetailScreen() {
           <ListRow icon={{ sf: 'arrow.left.arrow.right', md: 'swap_horiz' }} tint={colors.ink} tileColor={colors.sunken} title="Chuyển nhượng" subtitle="Chuyển ô cho hộ kinh doanh khác" onPress={() => go(path('transfer'))} />
           <ListRow icon={{ sf: 'xmark.circle', md: 'cancel' }} destructive title="Trả ô" subtitle="Kết thúc hợp đồng trước hạn" onPress={() => go(path('return'))} />
         </ListGroup>
+      ) : null}
+
+      {data.survey ? (
+        <View style={{ gap: 8 }}>
+          <Heading>Số đo ô và mốc đối chiếu</Heading>
+          <KeyValueList rows={surveyRows(data.survey)} />
+          <Text style={[text.caption, { color: colors.muted }]}>
+            {surveySourceNote(data.survey)} Đo bằng thước từ mép ô; GPS điện thoại không đủ chính xác để phân định từng mét.
+          </Text>
+        </View>
       ) : null}
 
       <Timeline contract={data} openRenewal={openRenewal} renewals={renewals.data ?? []} />

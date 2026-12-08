@@ -95,6 +95,8 @@ export type PermitVerification = {
   longitude: number | null;
   validFrom: string | null;
   validUntil: string | null;
+  /** How much pavement the permit covers. Older servers leave it out. */
+  slotSize?: { widthMeters: number; lengthMeters: number; areaSquareMeters: number } | null;
   /** Only when the permit is VALID and the stall keeps a board on StreetBiz; absent from an older server. */
   priceBoard?: PublicPriceBoard | null;
   /** Food safety, read live like the board: only for a VALID permit; absent from an older server. */
