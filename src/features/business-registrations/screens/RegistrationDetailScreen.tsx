@@ -12,14 +12,18 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
 import { StatusHeader } from '@/components/native/StatusHeader';
-import { EDITABLE_STATUSES, errorMessage, VENDOR_TYPE, type ApiRegistration } from '@/core/api';
+import { EDITABLE_STATUSES, errorMessage, VENDOR_TYPE, WITH_WARD_STATUSES, type ApiRegistration } from '@/core/api';
 import { statusLabel } from '@/core/constants/status-labels';
 import { useWards } from '@/core/auth/useWards';
 import { hkdCode } from '@/features/sidewalk-slots/slot-format';
 import { colors, fonts, radius, shadow, sign, text, type StatusTone } from '@/theme';
 import { Plate } from '@/ui';
 import { formatDate, formatVietnamDate, formatVnd } from '@/utils/format';
+import { OfficialDocuments } from '../components/OfficialDocuments';
+import { RegistrationParties } from '../components/RegistrationParties';
+import { ChangeProcedures } from '../components/ChangeProcedures';
 import { TrackLine } from '../components/RegistrationParts';
+import { ReceptionLine, RegistrationFeeCard } from '../components/RegistrationFeeParts';
 import { vendorTypeLabel } from '../labels';
 import { EVIDENCE_LABELS, householdMemberToDraft, useNewRegistrationStore } from '../new-registration-store';
 import { useRegistrationDetail, useWithdrawRegistration } from '../useRegistrations';
@@ -71,7 +75,7 @@ function verdictOf(r: ApiRegistration): { tone: StatusTone; title: string; detai
   if (status === 'APPROVED') return { tone: 'ok', title: 'Hồ sơ đã được duyệt', detail: said ?? (when ? `Ngày duyệt ${when}.` : 'Bạn có thể thuê ô vỉa hè.') };
   const { label, tone } = statusLabel(status);
   if (reason) return { tone, title: 'Phản hồi của phường', detail: said };
-  return { tone, title: label, detail: status === 'SUBMITTED' || status === 'UNDER_REVIEW' ? 'Phường sẽ báo kết quả cho bạn qua thông báo.' : undefined };
+  return { tone, title: label, detail: WITH_WARD_STATUSES.includes(status) ? 'Phường sẽ báo kết quả cho bạn qua thông báo.' : undefined };
 }
 
 /**
@@ -145,6 +149,30 @@ export function RegistrationDetailScreen() {
       plannedStartDate: r.plannedStartDate ?? '',
       foodSafetyCommitment: r.foodSafetyCommitmentAt != null,
       householdMembers: r.householdMembers.map(householdMemberToDraft),
+      // ---- Mẫu số 1 and the entry route (absent from older servers: the defaults stand) ----
+      ...(r.entryRoute ? { entryRoute: r.entryRoute } : {}),
+      ...(r.registrationForm ? { registrationForm: r.registrationForm } : {}),
+      ...(r.vatMethod ? { vatMethod: r.vatMethod } : {}),
+      householdBusinessCode: r.householdBusinessCode ?? '',
+      existingCertificateIssuedOn: r.existingCertificateIssuedOn ?? '',
+      existingCertificateIssuer: r.existingCertificateIssuer ?? '',
+      lowIncomeDeclared: r.lowIncomeDeclaredAt != null,
+      businessNameForeign: r.businessNameForeign ?? '',
+      businessNameShort: r.businessNameShort ?? '',
+      hqPhone: r.hqPhone ?? '',
+      noFixedLocation: r.noFixedLocation ?? r.vendorType === VENDOR_TYPE.itinerant,
+      currentAddress: r.currentAddress ?? r.contactAddress ?? '',
+      idExpiryDate: r.idExpiryDate ?? '',
+      taxNoticeAddress: r.taxNoticeAddress ?? '',
+      ocrConfirmed: r.ocrConfirmedAt != null,
+      ethnicityConsent: r.ethnicityConsentAt != null,
+      commitDataSharing: r.commitDataSharingAt != null,
+      commitEligibility: r.commitEligibilityAt != null,
+      commitPremises: r.commitPremisesAt != null,
+      commitTruthful: r.commitTruthfulAt != null,
+      ...(r.businessLines && r.businessLines.length > 0
+        ? { businessLines: r.businessLines.map((l) => ({ lineCode: l.lineCode ?? '', lineName: l.lineName, isMain: l.isMain })) }
+        : {}),
     });
     go('/register-business');
   };
@@ -210,10 +238,23 @@ export function RegistrationDetailScreen() {
         action={needsMoreInfo && canEdit ? { label: 'Cập nhật hồ sơ', onPress: startEdit } : undefined}
       />
 
+      {/* Bước 4: the fee a draft owes before it goes to the ward */}
+      <RegistrationFeeCard registration={r} onPaid={() => void refetch()} />
+
       {/* Where it stands */}
       <Card style={{ paddingVertical: 18 }}>
         <TrackLine registration={r} />
       </Card>
+      <ReceptionLine registration={r} />
+      {r.registrationStatus !== 'DRAFT' ? <OfficialDocuments registrationId={r.registrationId} /> : null}
+      <RegistrationParties registration={r} editable={canEdit} />
+      {r.registrationStatus !== 'DRAFT' ? <ChangeProcedures registration={r} onChanged={() => void refetch()} /> : null}
+      <Button
+        label="Chính sách xử lý dữ liệu và quyền đồng ý"
+        variant="secondary"
+        icon={{ sf: 'lock.shield', md: 'shield_person' }}
+        onPress={() => router.push('/legal/data-policy' as Href)}
+      />
 
       {r.identityVerifiedAt ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.photo, borderCurve: 'continuous', backgroundColor: colors.leafTint }}>

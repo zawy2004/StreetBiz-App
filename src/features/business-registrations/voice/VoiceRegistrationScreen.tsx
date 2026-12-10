@@ -13,12 +13,13 @@ import { ResultView } from '@/components/native/ResultView';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { StepFooter, StepProgress } from '@/components/native/StepFlow';
 import { AiTag } from '@/components/status/AiTag';
-import { ApiError, errorMessage, EVIDENCE_TYPE, VENDOR_TYPE, type ApiEvidenceType } from '@/core/api';
+import { ApiError, errorMessage, EVIDENCE_TYPE, VENDOR_TYPE, WITH_WARD_STATUSES, type ApiEvidenceType } from '@/core/api';
 import { useWards } from '@/core/auth/useWards';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { LEGAL_ROUTES } from '@/features/legal/legal-content';
 import { colors, fonts, radius, shadow, text } from '@/theme';
 import { IdCardCapture } from '../components/IdCardCapture';
+import { commitments } from '../form68';
 import { DocTile, goStep, returnToStep, useCloseFlow, useDocPicker } from '../components/WizardParts';
 import { EVIDENCE_LABELS, useNewRegistrationStore } from '../new-registration-store';
 import { REGISTRATIONS_KEY, useRegistrations } from '../useRegistrations';
@@ -80,7 +81,7 @@ function ConsentStep() {
   const [voice, setVoice] = useState(true);
   const [biometric, setBiometric] = useState(true);
   // BR-09: the server refuses a second registration while one is SUBMITTED / UNDER_REVIEW.
-  const pending = registrations.find((r) => r.registrationStatus === 'SUBMITTED' || r.registrationStatus === 'UNDER_REVIEW');
+  const pending = registrations.find((r) => WITH_WARD_STATUSES.includes(r.registrationStatus));
   const needsInfo = registrations.find((r) => r.registrationStatus === 'MORE_INFORMATION_REQUIRED');
   const blocking = pending ?? needsInfo;
 
@@ -447,7 +448,9 @@ function CardStep() {
   );
   const missing = missingRows(groups);
   const foodSafety = !!values.foodSafetyCommitment;
-  const blocked = missing.length > 0 || !foodSafety;
+  // Mẫu số 1's four commitments: in the session until handed off, then on the wizard store.
+  const form68 = session.handedOff ? wizard.commitDataSharing && wizard.commitEligibility && wizard.commitTruthful : session.form68Commitments;
+  const blocked = missing.length > 0 || !foodSafety || !form68;
 
   const edit = (target: EditTarget) => {
     reader.stop();
@@ -456,6 +459,11 @@ function CardStep() {
     goStep(WIZARD_STEP[target]);
   };
   const setFoodSafety = (v: boolean) => (session.handedOff ? wizard.setField('foodSafetyCommitment', v) : session.setFoodSafety(v));
+  const setForm68 = (v: boolean) => {
+    if (!session.handedOff) return session.setForm68Commitments(v);
+    for (const key of ['commitDataSharing', 'commitEligibility', 'commitTruthful'] as const) wizard.setField(key, v);
+    wizard.setField('commitPremises', v && !wizard.noFixedLocation);
+  };
 
   const submit = async () => {
     reader.stop();
@@ -489,7 +497,7 @@ function CardStep() {
               </Text>
             ) : blocked ? (
               <Text style={[text.footnote, { color: colors.onMango, fontFamily: fonts.semibold }]}>
-                {missing.length ? `Còn thiếu: ${missing.map((r) => r.label.charAt(0).toLocaleLowerCase('vi-VN') + r.label.slice(1)).join(', ')}. Bấm Sửa ở nhóm đó.` : 'Đánh dấu cam kết an toàn thực phẩm để nộp.'}
+                {missing.length ? `Còn thiếu: ${missing.map((r) => r.label.charAt(0).toLocaleLowerCase('vi-VN') + r.label.slice(1)).join(', ')}. Bấm Sửa ở nhóm đó.` : 'Đánh dấu đủ các cam kết để nộp.'}
               </Text>
             ) : undefined
           }
@@ -513,6 +521,16 @@ function CardStep() {
         </Text>
         <Checkbox checked={foodSafety} onChange={setFoodSafety}>
           <Text style={[text.callout, { color: colors.ink }]}>Tôi cam kết bảo đảm điều kiện an toàn thực phẩm khi kinh doanh đồ ăn, thức uống, theo quy định cho hộ kinh doanh nhỏ lẻ.</Text>
+        </Checkbox>
+        <Checkbox checked={form68} onChange={setForm68}>
+          <View style={{ gap: 4, flexShrink: 1 }}>
+            <Text style={[text.callout, { fontFamily: fonts.semibold, color: colors.ink }]}>Tôi xin cam kết (Giấy đề nghị đăng ký hộ kinh doanh, Mẫu số 1):</Text>
+            {commitments(false, values.vendorType === VENDOR_TYPE.itinerant).map((c) => (
+              <Text key={c.key} style={[text.footnote, { color: colors.ink }]}>
+                • {c.text}
+              </Text>
+            ))}
+          </View>
         </Checkbox>
       </View>
     </Screen>

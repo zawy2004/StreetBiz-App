@@ -11,6 +11,11 @@ const member = (fullName: string) => ({
   dateOfBirth: '',
   idNumber: '',
   relationshipToOwner: '',
+  gender: '' as const,
+  nationality: 'Việt Nam',
+  ethnicity: '',
+  permanentAddress: '',
+  currentAddress: '',
   capitalContribution: '',
 });
 
