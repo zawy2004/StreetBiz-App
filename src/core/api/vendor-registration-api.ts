@@ -219,6 +219,37 @@ export type EvidencePayload = {
   biometricConsent?: boolean;
 };
 
+/** Statuses the ward is still working on (no decision yet) -- same list as the web client. */
+export const WITH_WARD_STATUSES: RegistrationStatus[] = [
+  'SUBMITTED',
+  'RECEIVED',
+  'UNDER_REVIEW',
+  'PENDING_APPROVAL',
+  'AWAITING_TAX_CODE',
+];
+
+/** Bước 6: an official document the ward or the tax office issued, stored as PDF and DOCX. */
+export type ApiRegistrationDocument = {
+  id: number;
+  kind: 'RECEIPT' | 'SUPPLEMENT_NOTICE' | 'CERTIFICATE' | 'TAX_NOTICE';
+  kindLabel: string;
+  format: 'PDF' | 'DOCX';
+  documentNumber: string;
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+};
+
+/** Bước 7 (HKD-11): a file someone else made in the caller's name, waiting for their confirmation. */
+export type ApiOwnerConsentRequest = {
+  registrationId: number;
+  displayName: string;
+  filerName: string;
+  relationship: string | null;
+  registrationStatus: RegistrationStatus;
+  confirmedAt: string | null;
+};
+
 export const vendorRegistrationApi = {
   /** REG-01. The controller wraps the created row in `{ message, data }`. */
   submit: async (payload: RegistrationPayload) => {
@@ -277,4 +308,14 @@ export const vendorRegistrationApi = {
    * "BẢN NHÁP" until the ward approves it. */
   downloadDocument: (registrationId: number, format: 'docx' | 'pdf'): Promise<Blob> =>
     apiGetBlob(`/vendor/registrations/${registrationId}/document?format=${format}`),
+
+  /** Bước 6: the documents issued for this file (receipt, supplement notice, certificate, tax notice). */
+  listDocuments: (registrationId: number) =>
+    apiGet<ApiRegistrationDocument[]>(`/vendor/registrations/${registrationId}/documents`),
+
+  /** Bước 7 (HKD-11): files made in the caller's name; confirmed in-app, never by SMS. */
+  listFilingConsents: () => apiGet<ApiOwnerConsentRequest[]>('/vendor/filing-consents'),
+
+  confirmFiling: (registrationId: number) =>
+    apiPost<ApiOwnerConsentRequest>(`/vendor/filing-consents/${registrationId}/confirm`),
 };

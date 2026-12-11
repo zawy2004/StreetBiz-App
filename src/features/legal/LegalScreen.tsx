@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Icon } from '@/components/common/Icon';
 import { KerbStrip } from '@/components/common/KerbStrip';
 import { colors, fonts, radius, shadow, sign, space, tabular, text } from '@/theme';
-import { LEGAL_BASIS, LEGAL_PAGES, PRIVACY, SLOT_RULES, TERMS, type LegalBlock, type LegalDocument } from './legal-content';
+import { DATA_POLICY, LEGAL_BASIS, LEGAL_PAGES, PRIVACY, SLOT_RULES, TERMS, type LegalBlock, type LegalDocument } from './legal-content';
 import { readingMinutes } from './reading-time';
 
 const DOCS: Record<string, LegalDocument> = {
@@ -13,6 +13,7 @@ const DOCS: Record<string, LegalDocument> = {
   privacy: PRIVACY,
   'slot-rules': SLOT_RULES,
   basis: LEGAL_BASIS,
+  'data-policy': DATA_POLICY,
 };
 
 /** Each document's symbol on its cover. */
@@ -21,6 +22,7 @@ const DOC_ICON: Record<string, { sf: string; md: string }> = {
   privacy: { sf: 'hand.raised.fill', md: 'privacy_tip' },
   'slot-rules': { sf: 'square.grid.3x3.fill', md: 'grid_view' },
   basis: { sf: 'building.columns.fill', md: 'account_balance' },
+  'data-policy': { sf: 'lock.doc.fill', md: 'policy' },
 };
 
 const NOTE_TONE = {

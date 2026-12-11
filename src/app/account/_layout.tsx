@@ -10,6 +10,7 @@ export default function AccountStack() {
       <Stack.Screen name="sessions" options={{ title: 'Thiết bị đang đăng nhập' }} />
       <Stack.Screen name="login-history" options={{ title: 'Hoạt động đăng nhập' }} />
       <Stack.Screen name="email" options={{ title: 'Email nhận thông báo' }} />
+      <Stack.Screen name="consents" options={{ title: 'Đồng ý xử lý dữ liệu' }} />
     </Stack>
   );
 }

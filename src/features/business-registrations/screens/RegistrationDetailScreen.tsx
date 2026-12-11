@@ -19,6 +19,8 @@ import { hkdCode } from '@/features/sidewalk-slots/slot-format';
 import { colors, fonts, radius, shadow, sign, text, type StatusTone } from '@/theme';
 import { Plate } from '@/ui';
 import { formatDate, formatVietnamDate, formatVnd } from '@/utils/format';
+import { ChangeProceduresCard } from '../components/ChangeProceduresCard';
+import { IssuedDocumentsCard } from '../components/IssuedDocumentsCard';
 import { ReceptionCard, RegistrationFeeCard } from '../components/ProcedureCards';
 import { TrackLine } from '../components/RegistrationParts';
 import { vendorTypeLabel } from '../labels';
@@ -242,6 +244,10 @@ export function RegistrationDetailScreen() {
           ) : null}
         </View>
       ) : null}
+
+      {/* Bước 6: the documents issued; Bước 9: the procedures after the certificate */}
+      <IssuedDocumentsCard registrationId={r.registrationId} />
+      <ChangeProceduresCard registration={r} />
 
       {/* What was filed */}
       <Card style={{ gap: 4, padding: 18 }}>

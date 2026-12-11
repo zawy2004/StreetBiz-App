@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { LegalScreen } from '@/features/legal/LegalScreen';
-import { LEGAL_BASIS, PRIVACY, SLOT_COMMITMENTS, SLOT_RULES, TERMS, type LegalDocument } from '@/features/legal/legal-content';
+import { DATA_POLICY, LEGAL_BASIS, PRIVACY, SLOT_COMMITMENTS, SLOT_RULES, TERMS, type LegalDocument } from '@/features/legal/legal-content';
 import { readingMinutes } from '@/features/legal/reading-time';
 import { router } from 'expo-router';
 
@@ -17,6 +17,7 @@ const DOCS: [string, string, LegalDocument][] = [
   ['privacy', 'Chính sách bảo mật', PRIVACY],
   ['slot-rules', 'Quy định thuê ô vỉa hè', SLOT_RULES],
   ['basis', 'Căn cứ pháp lý', LEGAL_BASIS],
+  ['data-policy', 'Chính sách xử lý dữ liệu cá nhân', DATA_POLICY],
 ];
 
 describe('legal screen', () => {

@@ -25,6 +25,8 @@ import { daypart, Pass, Plate, RoundButton, Signboard, type Daypart, useLightSta
 import { contractProgress, formatVietnamDate, formatVnd, formatVietnamTime } from '@/utils/format';
 import type { ApiRegistration } from '@/core/api';
 import { RefundDueBanner } from '@/features/orders/screens/RefundScreens';
+import { FilingConsentsCard } from '@/features/business-registrations/components/FilingConsentsCard';
+import { VendorLevelCard } from '../components/VendorLevelCard';
 import { buildTodos, type SlotsNearApproval, type Todo } from '../todos';
 
 const go = (href: string) => router.push(href as Href);
@@ -301,6 +303,7 @@ export function VendorHomeScreen() {
 
         <View style={{ paddingHorizontal: 20, gap: 26 }}>
           <RefundDueBanner />
+          <FilingConsentsCard />
           {/* Slot hold counting down */}
           {liveHolds.length > 0 ? (
             <Pressable
@@ -352,6 +355,9 @@ export function VendorHomeScreen() {
               </View>
             </View>
           )}
+
+          {/* Bước 8: the level held and what the next one needs */}
+          {regs.registrations.length > 0 ? <VendorLevelCard /> : null}
 
           {/* No registration yet: the way in */}
           {!regs.isLoading && regs.registrations.length === 0 ? (

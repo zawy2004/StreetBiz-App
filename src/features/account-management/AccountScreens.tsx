@@ -23,7 +23,7 @@ import { ROLE_LABELS, type RoleCode } from '@/core/types/role';
 import { formatPhone } from '@/core/utils/phone';
 import { describeDevice } from '@/core/utils/user-agent';
 import { PasswordChecklist } from '@/features/authentication/components/auth-parts';
-import { LEGAL_ROUTES } from '@/features/legal/legal-content';
+import { DATA_POLICY_ROUTE, LEGAL_ROUTES } from '@/features/legal/legal-content';
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { BigNumber, Pass } from '@/ui';
@@ -251,6 +251,8 @@ export function AccountScreen({ children }: { children?: ReactNode }) {
         <ListRow title="Chính sách bảo mật" icon={{ sf: 'hand.raised.fill', md: 'privacy_tip' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go(LEGAL_ROUTES.privacy)} />
         <ListRow title="Quy định thuê ô" icon={{ sf: 'square.grid.3x3', md: 'grid_view' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go(LEGAL_ROUTES.slotRules)} />
         <ListRow title="Căn cứ pháp lý" icon={{ sf: 'building.columns.fill', md: 'account_balance' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go(LEGAL_ROUTES.basis)} />
+        <ListRow title="Chính sách xử lý dữ liệu" icon={{ sf: 'lock.doc.fill', md: 'policy' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go(DATA_POLICY_ROUTE)} />
+        <ListRow title="Đồng ý xử lý dữ liệu" subtitle="Xử lý hồ sơ, ảnh CCCD, dân tộc, ảnh chân dung" icon={{ sf: 'checkmark.seal.fill', md: 'fact_check' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/account/consents')} />
       </ListGroup>
       <ListGroup>
         <ListRow
