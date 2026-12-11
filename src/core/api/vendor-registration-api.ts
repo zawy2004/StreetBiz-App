@@ -1,5 +1,6 @@
 import { appendFile, type PickedFile } from '@/core/api/upload';
 import { apiGet, apiGetBlob, apiPathFromFileUrl, apiPost, apiPut, apiUpload } from './client';
+import type { FinanceCheckoutDto } from './finance-api';
 
 /**
  * Mirrors StreetBiz-BE `VendorRegistrationController` (REG-01…REG-05).
@@ -33,11 +34,20 @@ export type ApiOwnerIdType = (typeof OWNER_ID_TYPE)[keyof typeof OWNER_ID_TYPE];
 export type RegistrationStatus =
   | 'DRAFT'
   | 'SUBMITTED'
+  /** Bước 4: an officer received the file and issued the receipt number. */
+  | 'RECEIVED'
   | 'UNDER_REVIEW'
+  /** Bước 5: the specialist's opinion is with the leader. */
+  | 'PENDING_APPROVAL'
+  /** Bước 6: approved, the (simulated) tax office is issuing the household code. */
+  | 'AWAITING_TAX_CODE'
   | 'MORE_INFORMATION_REQUIRED'
   | 'APPROVED'
+  /** Bước 9: paused by a Mẫu số 3 notice. */
+  | 'SUSPENDED'
   | 'REJECTED'
-  | 'WITHDRAWN';
+  | 'WITHDRAWN'
+  | 'TERMINATED';
 
 /** Statuses a vendor may still edit — mirrors `RegistrationStatuses.Editable`. */
 export const EDITABLE_STATUSES: RegistrationStatus[] = [
@@ -112,7 +122,43 @@ export type ApiRegistration = {
   identityVerifiedAt: string | null;
   identityVerificationNote: string | null;
   householdMembers: ApiHouseholdMember[];
+  /** Receipt, due day and fee of the filing (Bước 4). Absent from older servers. */
+  procedure?: ApiRegistrationProcedure | null;
+  /** Bước 4: set on a draft that owes the ward's registration fee before it is filed (paid by
+   * payOS into the ward's account; the payment files it). Null otherwise. */
+  feeDue?: ApiRegistrationFeeDue | null;
 };
+
+/** Bước 4: the registration fee a draft owes before it goes to the ward (same as the web client). */
+export type ApiRegistrationFeeDue = {
+  amount: number;
+  payeeName: string;
+  bankName: string | null;
+  accountName: string | null;
+  lastTransactionId: number | null;
+  lastPaymentStatus: string | null;
+};
+
+/** Where a filed registration stands at the ward (same shape as the web client). */
+export type ApiRegistrationProcedure = {
+  /** Giấy tiếp nhận number; provisional until an officer receives the file (receivedAt). */
+  receiptNumber: string | null;
+  submittedAt: string;
+  /** The day the result is due (yyyy-MM-dd); null until received. */
+  resultDueOn: string | null;
+  isOverdue: boolean;
+  feeStatus: string | null;
+  feeAmount: number | null;
+  feeReceiptNumber: string | null;
+  certificateNumber: string | null;
+  certificateIssuedAt: string | null;
+  receivedAt?: string | null;
+  /** Working days left: 0 on the due day, negative once past; null when the clock is not running. */
+  workingDaysLeft?: number | null;
+  feePaidAt?: string | null;
+  feePaymentId?: number | null;
+};
+
 
 export type ApiEvidence = {
   evidenceId: number;
@@ -191,6 +237,12 @@ export const vendorRegistrationApi = {
     );
     return response.data;
   },
+
+  /** Bước 4: opens (or shows again) the payOS VietQR for the registration fee of a draft. */
+  payFee: (registrationId: number, idempotencyKey: string) =>
+    apiPost<FinanceCheckoutDto>(`/vendor/registrations/${registrationId}/fee-checkout`, undefined, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
 
   /** REG-03 */
   list: () => apiGet<ApiRegistration[]>('/vendor/registrations'),

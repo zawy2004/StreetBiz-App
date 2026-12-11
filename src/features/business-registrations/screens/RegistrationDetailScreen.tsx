@@ -19,6 +19,7 @@ import { hkdCode } from '@/features/sidewalk-slots/slot-format';
 import { colors, fonts, radius, shadow, sign, text, type StatusTone } from '@/theme';
 import { Plate } from '@/ui';
 import { formatDate, formatVietnamDate, formatVnd } from '@/utils/format';
+import { ReceptionCard, RegistrationFeeCard } from '../components/ProcedureCards';
 import { TrackLine } from '../components/RegistrationParts';
 import { vendorTypeLabel } from '../labels';
 import { EVIDENCE_LABELS, householdMemberToDraft, useNewRegistrationStore } from '../new-registration-store';
@@ -71,7 +72,7 @@ function verdictOf(r: ApiRegistration): { tone: StatusTone; title: string; detai
   if (status === 'APPROVED') return { tone: 'ok', title: 'Hồ sơ đã được duyệt', detail: said ?? (when ? `Ngày duyệt ${when}.` : 'Bạn có thể thuê ô vỉa hè.') };
   const { label, tone } = statusLabel(status);
   if (reason) return { tone, title: 'Phản hồi của phường', detail: said };
-  return { tone, title: label, detail: status === 'SUBMITTED' || status === 'UNDER_REVIEW' ? 'Phường sẽ báo kết quả cho bạn qua thông báo.' : undefined };
+  return { tone, title: label, detail: ['SUBMITTED', 'RECEIVED', 'UNDER_REVIEW', 'PENDING_APPROVAL', 'AWAITING_TAX_CODE'].includes(status) ? 'Phường sẽ báo kết quả cho bạn qua thông báo.' : undefined };
 }
 
 /**
@@ -214,6 +215,10 @@ export function RegistrationDetailScreen() {
       <Card style={{ paddingVertical: 18 }}>
         <TrackLine registration={r} />
       </Card>
+
+      {/* Bước 4: fee before filing, then the receipt and due day */}
+      <RegistrationFeeCard registration={r} onChanged={() => void refetch()} />
+      <ReceptionCard registration={r} />
 
       {r.identityVerifiedAt ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.photo, borderCurve: 'continuous', backgroundColor: colors.leafTint }}>

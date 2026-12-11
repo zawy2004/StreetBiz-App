@@ -79,6 +79,8 @@ export default function RootLayout() {
                   <Stack.Screen name="ward" />
                   {/* An officer's decision: a modal above the tabs, with its own Cancel. */}
                   <Stack.Screen name="decision/registration/[id]" options={{ headerShown: true, presentation: 'modal', animation: Platform.OS === 'android' ? 'slide_from_bottom' : 'default' }} />
+                  {/* Bước 5: one step of the four-step review (phân công, ý kiến, quyết định, trả lại). */}
+                  <Stack.Screen name="decision/registration-step/[id]" options={{ headerShown: true, presentation: 'modal', animation: Platform.OS === 'android' ? 'slide_from_bottom' : 'default' }} />
                 </Stack.Protected>
 
                 <Stack.Protected guard={role === 'PLATFORM_ADMIN'}>

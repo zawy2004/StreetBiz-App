@@ -3,6 +3,9 @@ import type { SlotSurvey } from '@/core/api/side-api';
 import { downloadToCache } from '@/core/api/client';
 import { apiGet, apiGetBlob, apiPost, apiPut, apiUpload } from '@/core/api';
 import type { PlacementIssue } from './ward-config-api';
+import type { RegistrationWorkflow, ReviewVerdict, SupplementItemInput, WardStaffFunctions } from './registration-workflow';
+
+export * from './registration-workflow';
 
 // Business-registration review ("registrations") is NOT a CaseKind: it goes through
 // WardComplianceController's dedicated /ward/enrollments endpoints below (complianceApi),
@@ -132,6 +135,42 @@ export type WardEnrollmentItem = {
   /** The real vendor_id a violation record (recordViolation's vendorId) must use -- not `id`
    * above, which is the registration id. */
   vendorId: number;
+  /** Bước 4: set once reception accepted the filing. Absent from older servers. */
+  receiptNumber?: string | null;
+  receivedAt?: string | null;
+  /** The day the result is due (03 working days from reception, ward-configurable). */
+  resultDueOn?: string | null;
+  isOverdue?: boolean;
+  /** Working days left: 0 on the due day, negative once past; null while the clock is stopped. */
+  workingDaysLeft?: number | null;
+  dueState?: RegistrationDueState | null;
+  /** Bước 5: the specialist reviewing the file (user id). */
+  assignedTo?: number | null;
+};
+/** Registration statuses an officer can still decide on (same set as the web desk; RECEIVED from Bước 4). */
+export const OPEN_REGISTRATION = [
+  'SUBMITTED',
+  'RECEIVED',
+  'PENDING',
+  'UNDER_REVIEW',
+  'PENDING_APPROVAL',
+  'AWAITING_TAX_CODE',
+  'MORE_INFORMATION_REQUIRED',
+];
+/** ON_TRACK, DUE_SOON (≤ 1 working day left) or OVERDUE -- the inbox colours. */
+export type RegistrationDueState = 'ON_TRACK' | 'DUE_SOON' | 'OVERDUE';
+/** Receipt and due day of a filed registration (same shape as the web client). */
+export type WardEnrollmentProcedure = {
+  receiptNumber: string | null;
+  submittedAt: string | null;
+  resultDueOn: string | null;
+  isOverdue: boolean;
+  certificateNumber: string | null;
+  certificateIssuedAt: string | null;
+  receivedAt?: string | null;
+  receivedByName?: string | null;
+  workingDaysLeft?: number | null;
+  dueState?: RegistrationDueState | null;
 };
 /** Mẫu số 01 Phụ lục II, Thông tư 68/2025/TT-BTC -- chủ hộ kinh doanh. */
 export type WardOwnerProfile = {
@@ -197,6 +236,11 @@ export type WardEnrollmentDetail = WardEnrollmentItem & {
    * -- the review is the same. Absent from servers older than the voice assistant. */
   assistedByAi?: boolean;
   kycChecks: WardKycCheck[];
+  /** Receipt, due day and the pre-approval checks (Bước 4). */
+  procedure?: WardEnrollmentProcedure | null;
+  /** Bước 2/6: route A files carry the code from their existing certificate. */
+  entryRoute?: string | null;
+  householdBusinessCode?: string | null;
 };
 
 export type WardRentalApplicationItem = {
@@ -619,6 +663,40 @@ export const complianceApi = {
       reason,
       expectedStatus,
     }),
+  /** Bước 4: records the registration fee (paid with its receipt, or exempt). */
+  recordEnrollmentFee: (id: string, fee: { exempt: boolean; amount: number | null; receiptNumber: string | null }) =>
+    apiPost<WardEnrollmentDetail>(`/ward/enrollments/${id}/fee`, fee),
+  /** Bước 5: the caller's functions and the ward's specialists. */
+  myFunctions: () => apiGet<WardStaffFunctions>('/ward/cases/registrations/my-functions'),
+  /** Bước 5: the recorded steps, open supplement items and what this officer may do now. */
+  registrationTimeline: (id: string) => apiGet<RegistrationWorkflow>(`/ward/cases/registrations/${id}/timeline`),
+  /** Reception: complete issues the receipt number and the due day; incomplete names the items to add. */
+  receiveRegistration: (
+    id: string,
+    body: { complete: boolean; items?: SupplementItemInput[]; reason?: string; expectedStatus: string },
+  ) => apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/receive`, body),
+  /** No assignee: the least-loaded specialist of the ward. A specialist claiming passes their own id. */
+  assignRegistration: (id: string, assigneeId: number | null, expectedStatus: string) =>
+    apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/assign`, { assigneeId, expectedStatus }),
+  registrationOpinion: (
+    id: string,
+    body: { opinion: ReviewVerdict; reason: string; items?: SupplementItemInput[]; expectedStatus: string },
+  ) => apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/opinion`, body),
+  decideRegistration: (
+    id: string,
+    body: {
+      decision: ReviewVerdict;
+      reason: string;
+      items?: SupplementItemInput[];
+      expectedStatus: string;
+      confirmedHouseholdCode?: string | null;
+    },
+  ) => apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/decide`, body),
+  /** Bước 7 (HKD-10): the officer's own check of the household's authorisation; signatures are not verified by the system. */
+  authorizationCheck: (id: string, body: { allMembersSigned: boolean; notarized: boolean; note?: string | null }) =>
+    apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/authorization-check`, body),
+  returnRegistration: (id: string, reason: string, expectedStatus: string) =>
+    apiPost<RegistrationWorkflow>(`/ward/cases/registrations/${id}/return`, { reason, expectedStatus }),
   /** BR-41 KYC gate: officer confirms they compared the vendor against their physical/chip
    * CCCD. The backend refuses decideEnrollment's APPROVE until this has been called. */
   confirmIdentity: (id: string, note: string) =>
@@ -857,21 +935,27 @@ export const actionLabels: Record<string, string> = {
 };
 export const statusLabels: Record<string, string> = {
   PENDING: 'Chờ xử lý',
-  SUBMITTED: 'Chờ xét duyệt',
-  UNDER_REVIEW: 'Đang xét duyệt',
+  SUBMITTED: 'Chờ tiếp nhận',
+  RECEIVED: 'Đã tiếp nhận',
+  UNDER_REVIEW: 'Đang thẩm định',
+  PENDING_APPROVAL: 'Chờ phê duyệt',
+  AWAITING_TAX_CODE: 'Đang cấp mã số',
   MORE_INFORMATION_REQUIRED: 'Chờ bổ sung giấy tờ',
   ACCEPTED_BY_RECEIVER: 'Bên nhận đã đồng ý',
   APPROVED: 'Đã duyệt',
   REJECTED: 'Đã từ chối',
   WITHDRAWN: 'Đã rút',
+  SUSPENDED: 'Tạm ngừng kinh doanh',
+  TERMINATED: 'Đã chấm dứt',
 };
 
 /**
- * UNDER_REVIEW means "under review" for a registration but "queued for the slot"
- * for an address conflict, so the label depends on the case kind.
+ * UNDER_REVIEW is "Đang thẩm định" for a registration (statusLabels), "under review" for the
+ * other cases and "queued for the slot" for an address conflict, so the label depends on the case kind.
  */
 export function statusLabel(kind: CaseKind, status: string): string {
   if (kind === 'conflicts' && status === 'UNDER_REVIEW') return 'Đang xếp hàng';
+  if (status === 'UNDER_REVIEW') return 'Đang xét duyệt';
   return statusLabels[status] ?? status;
 }
 

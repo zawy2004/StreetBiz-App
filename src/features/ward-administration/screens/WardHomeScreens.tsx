@@ -27,9 +27,12 @@ import { useNotificationUnreadCount } from '@/features/notifications/notificatio
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { daypart, Plate, RoundButton, Section, Signboard, type Daypart, useLightStatusBar } from '@/ui';
-import { formatVietnamDate, formatVnd } from '@/utils/format';
+import { formatDate, formatVietnamDate, formatVnd } from '@/utils/format';
+import { byDueThenRisk, dueStateOf } from '../inbox-order';
 import { useWardDashboard } from '../useWardReports';
-import { complianceApi, type WardRenewalItem } from '../ward-api';
+import { Chip } from '@/components/common/Chip';
+import { complianceApi, stepTabsFor, type StepTabKey, type WardRenewalItem } from '../ward-api';
+import { useMyFunctions } from '../workflow-queries';
 
 const go = (href: string) => router.push(href as Href);
 const todayVi = () => new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -268,10 +271,10 @@ function ShiftTile({ label, note, icon, wash = colors.brandTint, ink = colors.pr
   );
 }
 
-type Category = 'ALL' | 'REG' | 'RENTAL' | 'RENEWAL' | 'FAST';
+type Category = 'ALL' | 'REG' | 'RENTAL' | 'RENEWAL' | 'FAST' | StepTabKey;
 type QueueItem = {
   key: string;
-  category: Exclude<Category, 'ALL' | 'FAST'>;
+  category: 'REG' | 'RENTAL' | 'RENEWAL';
   title: string;
   subtitle: string;
   /** A second detail line (term, money). */
@@ -285,6 +288,10 @@ type QueueItem = {
   reasons: string[];
   fastTrack?: boolean;
   overdue?: boolean;
+  /** ≤ 1 working day left (registrations, Bước 4). */
+  dueSoon?: boolean;
+  /** The day the result is due (registrations: from reception; renewals: the SLA). */
+  dueOn?: string | null;
   submittedAt: string;
   href: string;
 };
@@ -299,6 +306,11 @@ export function WardInboxScreen() {
   const cache = useQueryClient();
   const dash = useWardDashboard();
   const [category, setCategory] = useState<Category>('ALL');
+  // Bước 5: the step piles this officer works (RECEPTION / SPECIALIST / APPROVER).
+  const me = useMyFunctions();
+  const stepTabs = stepTabsFor(me.data?.functions);
+  // The list carries the specialist's id; the ward's specialists give the name.
+  const specialists = me.data?.specialists;
   const results = useQueries({
     queries: [
       { queryKey: ['ward', 'inbox', 'enrollments'], queryFn: () => complianceApi.listEnrollments() },
@@ -330,16 +342,21 @@ export function WardInboxScreen() {
   const items = useMemo<QueueItem[]>(() => {
     const regs: QueueItem[] = enrollments.map((r) => {
       const q = risk.find((x) => x.registrationId === r.id);
+      const specialist = r.assignedTo == null ? null : specialists?.find((s) => s.userId === r.assignedTo)?.name;
       return {
         key: `REG-${r.id}`,
         category: 'REG',
         title: r.displayName || r.ownerName || `Hồ sơ #${r.id}`,
-        subtitle: `Đăng ký điểm bán, ${r.vendorType === 'FIXED_STOREFRONT' ? 'cửa hàng cố định' : 'hàng rong lưu động'}`,
+        subtitle: `Đăng ký điểm bán, ${r.vendorType === 'FIXED_STOREFRONT' ? 'cửa hàng cố định' : 'hàng rong lưu động'}${specialist ? `, chuyên viên ${specialist}` : ''}`,
         priority: r.fastTrack,
         status: r.status,
         risk: q?.score ?? 0,
         reasons: (q?.breakdown ?? []).map((b) => `${b.reason} (+${b.points}đ)`),
-        submittedAt: r.createdAt,
+        overdue: dueStateOf(r) === 'OVERDUE',
+        dueSoon: dueStateOf(r) === 'DUE_SOON',
+        // Only while the clock runs: a decided or returned file shows no due day.
+        dueOn: dueStateOf(r) ? (r.resultDueOn ?? null) : null,
+        submittedAt: r.receivedAt ?? r.createdAt,
         href: `/ward/inbox/registrations/${r.id}`,
       };
     });
@@ -379,14 +396,23 @@ export function WardInboxScreen() {
         reasons,
         fastTrack: rn.isFastTrackEligible,
         overdue: rn.isOverdue,
+        dueOn: rn.slaDueAt,
         submittedAt: rn.createdAt,
         href: `/ward/inbox/renewals/${rn.id}`,
       };
     });
-    return [...regs, ...apps, ...rens].sort((a, b) => b.risk - a.risk);
-  }, [enrollments, rentPending, rentReview, rentMore, renewals, risk]);
+    return [...regs, ...apps, ...rens].sort(byDueThenRisk);
+  }, [enrollments, rentPending, rentReview, rentMore, renewals, risk, specialists]);
   const fast = renewals.filter((r) => r.isFastTrackEligible);
-  const visible = category === 'ALL' ? items : category === 'FAST' ? items.filter((i) => i.fastTrack) : items.filter((i) => i.category === category);
+  const stepStatus = stepTabs.find((t) => t.key === category)?.status;
+  const visible =
+    category === 'ALL'
+      ? items
+      : category === 'FAST'
+        ? items.filter((i) => i.fastTrack)
+        : stepStatus
+          ? items.filter((i) => i.category === 'REG' && i.status === stepStatus)
+          : items.filter((i) => i.category === category);
   const count = (c: QueueItem['category']) => items.filter((i) => i.category === c).length;
 
   return (
@@ -399,7 +425,7 @@ export function WardInboxScreen() {
         <View style={{ flexDirection: 'row', paddingVertical: 14 }}>
           <Tally label="Đang chờ" value={loading ? '…' : String(items.length)} ink={colors.ink} />
           <Tally label="Cần xem kỹ" value={loading ? '…' : String(items.filter((i) => i.risk > 0).length)} ink={colors.onMango} divider />
-          <Tally label="Quá hạn" value={loading ? '…' : String(renewals.filter((r) => r.isOverdue).length)} ink={colors.onDanger} divider />
+          <Tally label="Quá hạn" value={loading ? '…' : String(items.filter((i) => i.overdue).length)} ink={colors.onDanger} divider />
         </View>
       </View>
 
@@ -423,6 +449,21 @@ export function WardInboxScreen() {
             { key: 'RENEWAL', label: 'Gia hạn', count: count('RENEWAL') },
           ]}
         />
+        {stepTabs.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Text style={[text.footnote, { color: colors.muted }]}>Hồ sơ đăng ký theo bước xử lý</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {stepTabs.map((t) => (
+                <Chip
+                  key={t.key}
+                  label={`${t.label} · ${items.filter((i) => i.category === 'REG' && i.status === t.status).length}`}
+                  selected={category === t.key}
+                  onPress={() => setCategory(category === t.key ? 'ALL' : t.key)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
         {/* [AI] fast-track: a filter of its own, in the advisory mango */}
         <Pressable
           onPress={() => setCategory(category === 'FAST' ? 'ALL' : 'FAST')}
@@ -515,7 +556,7 @@ const CATEGORY_LOOK = {
 function QueueRow({ item, first }: { item: QueueItem; first?: boolean }) {
   const look = CATEGORY_LOOK[item.category];
   const s = statusLabel(item.status);
-  const edge = item.overdue ? colors.danger : item.risk > 0 ? colors.mango : 'transparent';
+  const edge = item.overdue ? colors.danger : item.dueSoon || item.risk > 0 ? colors.mango : 'transparent';
   return (
     <Pressable
       onPress={() => go(item.href)}
@@ -542,7 +583,10 @@ function QueueRow({ item, first }: { item: QueueItem; first?: boolean }) {
           {item.priority ? <StatusPill label="Ưu tiên xét nhanh" tone="ok" /> : null}
           {item.fastTrack ? <AiTag label="Xét nhanh" /> : null}
           {item.risk > 0 ? <StatusPill label={`Rủi ro ${item.risk}đ`} tone="pending" /> : null}
-          <Text style={[text.caption, tabular, { color: colors.muted }]}>Nộp {formatVietnamDate(item.submittedAt)}</Text>
+          <Text style={[text.caption, tabular, { color: colors.muted }]}>{item.category === 'REG' && item.dueOn ? 'Tiếp nhận' : 'Nộp'} {formatVietnamDate(item.submittedAt)}</Text>
+          {item.dueOn ? (
+            <StatusPill label={`${item.overdue ? 'Quá hạn' : 'Hạn xử lý'} ${formatDate(item.dueOn)}`} tone={item.overdue ? 'danger' : item.dueSoon ? 'pending' : 'neutral'} />
+          ) : null}
         </View>
         {item.reasons.length ? (
           <View style={{ gap: 2 }}>

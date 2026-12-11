@@ -23,12 +23,16 @@ const STOP_COLOR: Record<TrackStep['state'], { fill: string; ink: string; icon?:
 };
 
 /**
- * "Đã nộp → Phường xét → Kết quả", the parcel-tracking line of a registration (v5): three round
- * stops on a painted line, the stop the file is at ringed and larger, its date under it.
+ * The parcel-tracking line of a registration (Bước 5): Đã nộp → Đã tiếp nhận → Đang thẩm định →
+ * Chờ phê duyệt → Đang cấp mã số → Đã cấp, round stops on a painted line, the stop the file is at
+ * ringed and larger, its date or state under it. Same stops as the web client.
  */
 export function TrackLine({ registration }: { registration: Pick<ApiRegistration, 'registrationStatus' | 'createdAt' | 'reviewedAt'> }) {
   const model = registrationTrack(registration.registrationStatus, registration.createdAt, registration.reviewedAt);
   const lineInk = statusTones[model.tone].ink;
+  const last = Math.max(model.steps.length - 1, 1);
+  // Six stops share a phone's width: smaller words, and only the current stop's note.
+  const dense = model.steps.length > 3;
   return (
     <View
       accessible
@@ -38,11 +42,11 @@ export function TrackLine({ registration }: { registration: Pick<ApiRegistration
       {model.steps.map((s, i) => {
         const c = STOP_COLOR[s.state];
         const isCurrent = i === model.currentIndex;
-        const size = isCurrent ? 32 : 26;
+        const size = isCurrent ? (dense ? 28 : 32) : dense ? 20 : 26;
         return (
           <View key={s.key} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
             <View style={{ width: '100%', height: 32, flexDirection: 'row', alignItems: 'center' }}>
-              <View style={{ flex: 1, height: 4, borderRadius: radius.full, backgroundColor: i === 0 ? 'transparent' : model.progress >= i / 2 ? lineInk : colors.line }} />
+              <View style={{ flex: 1, height: 4, borderRadius: radius.full, backgroundColor: i === 0 ? 'transparent' : model.progress >= i / last ? lineInk : colors.line }} />
               <View
                 style={{
                   width: size,
@@ -58,12 +62,12 @@ export function TrackLine({ registration }: { registration: Pick<ApiRegistration
               >
                 {c.icon ? <Icon sf={c.icon.sf} md={c.icon.md} size={isCurrent ? 13 : 12} color={c.ink} weight="bold" /> : null}
               </View>
-              <View style={{ flex: 1, height: 4, borderRadius: radius.full, backgroundColor: i === model.steps.length - 1 ? 'transparent' : model.progress > i / 2 ? lineInk : colors.line }} />
+              <View style={{ flex: 1, height: 4, borderRadius: radius.full, backgroundColor: i === model.steps.length - 1 ? 'transparent' : model.progress > i / last ? lineInk : colors.line }} />
             </View>
-            <Text style={{ fontFamily: isCurrent ? fonts.heavy : fonts.semibold, fontSize: 13, lineHeight: 17, color: isCurrent ? colors.ink : colors.muted, textAlign: 'center' }}>
+            <Text style={{ fontFamily: isCurrent ? fonts.heavy : fonts.semibold, fontSize: dense ? 11 : 13, lineHeight: dense ? 14 : 17, color: isCurrent ? colors.ink : colors.muted, textAlign: 'center' }}>
               {s.label}
             </Text>
-            {s.note ? <Text style={[text.caption, { color: isCurrent ? lineInk : colors.muted, fontFamily: isCurrent ? fonts.bold : fonts.regular, textAlign: 'center', marginTop: -4 }]}>{s.note}</Text> : null}
+            {s.note && (!dense || isCurrent || i === 0) ? <Text style={[text.caption, { color: isCurrent ? lineInk : colors.muted, fontFamily: isCurrent ? fonts.bold : fonts.regular, textAlign: 'center', marginTop: -4 }]}>{s.note}</Text> : null}
           </View>
         );
       })}

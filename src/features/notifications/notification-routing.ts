@@ -48,6 +48,7 @@ import type { NotificationItem } from './notifications-api';
  *   VENDOR_REPORT_NEW         VendorReport                   a citizen report about a stall of the ward
  *   PENALTY                   Penalty                        a Treasury receipt waits to be checked
  *   SLOT_RETURNED             RentalContract                 a household gave a slot back
+ *   REGISTRATION_DUE          BusinessRegistration           a received file is due within 1 working day or overdue
  *   PAYMENT_ACCOUNT           PayeeAccount                   the ward's payOS keys were refused
  * PLATFORM_ADMIN
  *   CONTENT_REPORT_NEW        ReportedContent                reported content waits for a moderator
@@ -202,7 +203,7 @@ export function notificationGroup(type: string): NotificationGroup {
   if (type.startsWith('ORDER')) return 'orders';
   if (/^(VIOLATION|PENALTY|VENDOR_REPORT|CONTENT)/.test(type)) return 'violations';
   if (/^(FEE|INVOICE|TAX|PAYMENT|SLOT_PRICE|ZONE_PRICE|ZONE_FEES)/.test(type)) return 'money';
-  if (/^(ENROLLMENT|PERMIT|CONTRACT|RENEWAL|WARD_REVIEW|SLOT|ZONE|FOOD_SAFETY)/.test(type)) return 'files';
+  if (/^(ENROLLMENT|REGISTRATION|PERMIT|CONTRACT|RENEWAL|WARD_REVIEW|SLOT|ZONE|FOOD_SAFETY)/.test(type)) return 'files';
   return 'other';
 }
 
@@ -237,6 +238,8 @@ export function notificationVisual(item: NotificationItem): { icon: { sf: string
       return { icon: { sf: 'xmark.circle.fill', md: 'cancel' }, tone: 'error' };
     case 'ENROLLMENT_STATUS_UPDATE':
       return { icon: { sf: 'doc.fill', md: 'description' }, tone: 'primary' };
+    case 'REGISTRATION_DUE':
+      return { icon: { sf: 'timer', md: 'timer' }, tone: 'warning' };
     case 'WARD_REVIEW':
       return /^(proposals|conflicts|transfers)$/.test(item.entityType ?? '')
         ? { icon: { sf: 'mappin.circle.fill', md: 'location_on' }, tone: 'primary' }

@@ -19,6 +19,7 @@ import { Plate } from '@/ui';
 import { formatVietnamDateTime } from '@/utils/format';
 import { WardSeal } from '../components/ReviewParts';
 import { complianceApi } from '../ward-api';
+import { workflowKey } from '../workflow-queries';
 import { enrollmentKey, OPEN_REGISTRATION, type RegistrationDecisionKind } from './RegistrationReview';
 
 const APPROVE_DEFAULT = 'Hồ sơ đủ điều kiện thực địa trật tự đô thị';
@@ -178,6 +179,8 @@ export function RegistrationDecisionScreen() {
       if (kind === 'IDENTITY') {
         const updated = await complianceApi.confirmIdentity(id!, note);
         cache.setQueryData(enrollmentKey(id), updated);
+        // Bước 5: the confirmed identity unlocks approval in the four-step workflow too.
+        void cache.invalidateQueries({ queryKey: workflowKey(id) });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         showToast('Đã ghi nhận đối chiếu CCCD. Có thể duyệt hồ sơ.');
         setFinished('identity');

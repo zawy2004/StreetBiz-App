@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState, type ReactNode, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, Text, View, type ScrollView } from 'react-native';
@@ -17,18 +17,30 @@ import { SegmentedControl } from '@/components/native/SegmentedControl';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { AiTag } from '@/components/status/AiTag';
 import { StatusPill } from '@/components/status/StatusPill';
-import { errorMessage } from '@/core/api';
+import { ApiError, errorMessage } from '@/core/api';
 import { statusLabel } from '@/core/constants/status-labels';
 import { colors, fonts, radius, shadow, sign, statusTones, tabular, text, type StatusTone } from '@/theme';
 import { Pass, Plate } from '@/ui';
 import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
+import { ReceptionCard } from '../components/ReceptionCard';
 import { AiSuggestionCard } from '../components/ReviewParts';
 import { useRegistrationIntegrity, type IntegrityFlag, type RegistrationIntegrity } from '../ward-integrity-api';
 import { KYC_CHECK_TITLE, kycCheckFigures } from '../kyc-checks';
-import { complianceApi, evidenceLabels, type WardEnrollmentDetail } from '../ward-api';
+import {
+  complianceApi,
+  evidenceLabels,
+  OPEN_REGISTRATION,
+  reviewLine,
+  waitingWords,
+  type RegistrationWorkflow,
+  type RegistrationWorkflowAction,
+  type WardEnrollmentDetail,
+} from '../ward-api';
+import { useMyFunctions, useRegistrationWorkflow, workflowKey } from '../workflow-queries';
+import type { RegistrationStepKind } from './RegistrationStep';
 
-/** Statuses an officer can still decide on (same set as the web desk). */
-export const OPEN_REGISTRATION = ['SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'MORE_INFORMATION_REQUIRED'];
+/** Statuses an officer can still decide on: defined beside the API so tests need not load this screen. */
+export { OPEN_REGISTRATION };
 export type RegistrationDecisionKind = 'IDENTITY' | 'APPROVE' | 'REJECT' | 'MORE_INFO';
 export const enrollmentKey = (id: string | undefined) => ['ward', 'enrollment', id] as const;
 
@@ -36,6 +48,8 @@ type Section = 'profile' | 'docs' | 'checks';
 type Ai = WardEnrollmentDetail['aiCheck'];
 
 const decisionHref = (id: string, kind: RegistrationDecisionKind) => `/decision/registration/${id}?kind=${kind}` as Href;
+/** Bước 5: the step modal (RegistrationStep). */
+const stepHref = (id: string, step: RegistrationStepKind) => `/decision/registration-step/${id}?step=${step}` as Href;
 const docName = (e: WardEnrollmentDetail['evidence'][number]) => (e.label && e.label !== e.type ? e.label : (evidenceLabels[e.type] ?? 'Giấy tờ khác'));
 const severityTone: Record<IntegrityFlag['severity'], StatusTone> = {
   HIGH: 'danger',
@@ -63,6 +77,9 @@ export function RegistrationReviewScreen() {
     enabled: Boolean(id),
   });
   const integrity = useRegistrationIntegrity(id);
+  // Bước 5: the four steps. An older server without them answers 404, and the single decision stays.
+  const flow = useRegistrationWorkflow(id);
+  const functions = useMyFunctions();
   const [section, setSection] = useState<Section>('profile');
   const [ocr, setOcr] = useState<Ai>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -86,6 +103,10 @@ export function RegistrationReviewScreen() {
 
   const d = detail.data;
   const open = OPEN_REGISTRATION.includes(d.status);
+  // Bước 5: the server says what this officer may do now (/timeline); the single decision below
+  // stays only for an older server, which has no four-step workflow.
+  const workflow = flow.data ?? null;
+  const can = (a: RegistrationWorkflowAction) => workflow?.allowedActions.includes(a) ?? false;
   const ai = ocr ?? d.aiCheck;
   const flags = integrity.data?.flags ?? [];
   const kycWarnings = d.kycChecks.filter((k) => k.isMatch === false || Boolean(k.warnings)).length;
@@ -115,7 +136,9 @@ export function RegistrationReviewScreen() {
       gap={20}
       scrollRef={scroll}
       footer={
-        open ? (
+        workflow ? (
+          <StepFooter d={d} can={can} />
+        ) : open ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <ActionMenu
               title="Quyết định khác"
@@ -213,6 +236,12 @@ export function RegistrationReviewScreen() {
 
       <Applicant d={d} onDocs={() => show('docs')} />
       <Verdict d={d} open={open} />
+      <ReceptionCard d={d} queryKey={enrollmentKey(id)} canReceive={!workflow || can('receive')} />
+      {workflow && open && waitingFor(workflow) ? (
+        <StatusHeader tone="neutral" icon={{ sf: 'hourglass', md: 'hourglass_top' }} title={waitingFor(workflow)!} />
+      ) : null}
+      {workflow && open && can('claim') ? <ClaimCard d={d} workflow={workflow} specialistId={functions.data?.userId} /> : null}
+      {workflow ? <Timeline workflow={workflow} /> : null}
       {flags[0] ? (
         <StatusHeader
           tone={integrity.data?.level === 'HIGH' ? 'danger' : 'pending'}
@@ -222,7 +251,7 @@ export function RegistrationReviewScreen() {
           action={{ label: 'Xem chi tiết', onPress: () => show('checks') }}
         />
       ) : null}
-      {open ? <Gate d={d} ai={ai} ocrBusy={ocrBusy} onAi={() => show('checks')} /> : null}
+      {open ? <Gate d={d} ai={ai} ocrBusy={ocrBusy} onAi={() => show('checks')} mayConfirm={!workflow || can('confirm-identity')} /> : null}
 
       <View style={{ gap: 14 }} onLayout={(e) => setSectionsY(e.nativeEvent.layout.y)}>
         <SegmentedControl
@@ -327,7 +356,7 @@ type StepState = 'done' | 'warn' | 'todo' | 'locked' | 'idle' | 'busy';
  * BR-41 as the officer meets it: three steps in order. Only step 2 (a person checking the
  * original CCCD) unlocks approval; the [AI] read is optional help and never opens the gate.
  */
-function Gate({ d, ai, ocrBusy, onAi }: { d: WardEnrollmentDetail; ai: Ai; ocrBusy: boolean; onAi: () => void }) {
+function Gate({ d, ai, ocrBusy, onAi, mayConfirm = true }: { d: WardEnrollmentDetail; ai: Ai; ocrBusy: boolean; onAi: () => void; mayConfirm?: boolean }) {
   const aiState: StepState = ocrBusy ? 'busy' : !ai ? 'idle' : ai.isAiGenerated && !ai.needsManualVerification && ai.matchPercentage >= 85 ? 'done' : 'warn';
   const aiNote = ocrBusy ? 'Đang đọc ảnh CCCD…' : !ai ? 'Chưa chạy, không bắt buộc' : ai.isAiGenerated ? `Khớp ${ai.matchPercentage}%, chỉ để tham khảo` : 'Chưa dùng được AI, đối chiếu thủ công';
   const who = [d.identityVerifiedByName, d.identityVerifiedAt ? formatVietnamDateTime(d.identityVerifiedAt) : null].filter(Boolean).join(', ');
@@ -353,7 +382,7 @@ function Gate({ d, ai, ocrBusy, onAi }: { d: WardEnrollmentDetail; ai: Ai; ocrBu
           title="Cán bộ đối chiếu CCCD gốc"
           note={d.identityVerified ? who || 'Đã xác nhận' : 'Bắt buộc trước khi duyệt'}
           extra={d.identityVerified && d.identityVerificationNote ? d.identityVerificationNote : undefined}
-          onPress={d.identityVerified ? undefined : () => router.push(decisionHref(d.id, 'IDENTITY'))}
+          onPress={d.identityVerified || !mayConfirm ? undefined : () => router.push(decisionHref(d.id, 'IDENTITY'))}
         />
         <GateStep n={3} state={d.identityVerified ? 'todo' : 'locked'} title="Quyết định" note={d.identityVerified ? 'Đã mở khoá duyệt' : 'Mở khi xong bước 2'} last />
       </View>
@@ -717,5 +746,121 @@ function IntegrityPanel({ data }: { data: RegistrationIntegrity | undefined }) {
       ))}
       <Text style={[text.footnote, { color: colors.muted, marginHorizontal: 4 }]}>{data.basis}</Text>
     </View>
+  );
+}
+
+/**
+ * Bước 5: the footer offers only what the server lets this officer do now. Reception "đủ thành
+ * phần" is the one-tap button on the reception card; everything that needs words opens a modal.
+ */
+function StepFooter({ d, can }: { d: WardEnrollmentDetail; can: (a: RegistrationWorkflowAction) => boolean }) {
+  const main = can('decide')
+    ? { label: 'Ra quyết định', step: 'DECIDE' as const, icon: { sf: 'checkmark.seal.fill', md: 'verified' } }
+    : can('opinion')
+      ? { label: 'Ghi ý kiến, trình lãnh đạo', step: 'OPINION' as const, icon: { sf: 'square.and.pencil', md: 'rate_review' } }
+      : can('assign')
+        ? { label: 'Phân công thẩm định', step: 'ASSIGN' as const, icon: { sf: 'person.badge.plus', md: 'person_add' } }
+        : can('authorization-check')
+          ? { label: 'Kiểm tra ủy quyền (HKD-10)', step: 'AUTHORIZATION' as const, icon: { sf: 'signature', md: 'draw' } }
+          : null;
+  const identity = can('confirm-identity') && !d.identityVerified;
+  const second = can('return')
+    ? { label: 'Trả lại', step: 'RETURN' as const }
+    : can('receive')
+      ? { label: 'Thiếu thành phần', step: 'RECEIVE_INCOMPLETE' as const }
+      : null;
+  if (!main && !identity && !second) return null;
+  return (
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      {second ? <Button label={second.label} variant="secondary" size={56} onPress={() => router.push(stepHref(d.id, second.step))} /> : null}
+      {identity ? (
+        <Button
+          label="Đối chiếu CCCD"
+          variant={main ? 'secondary' : 'sign'}
+          size={56}
+          icon={{ sf: 'person.text.rectangle', md: 'badge' }}
+          onPress={() => router.push(decisionHref(d.id, 'IDENTITY'))}
+          style={main ? undefined : { flex: 1 }}
+        />
+      ) : null}
+      {main ? <Button label={main.label} variant="sign" size={56} icon={main.icon} onPress={() => router.push(stepHref(d.id, main.step))} style={{ flex: 1 }} /> : null}
+    </View>
+  );
+}
+
+/** The file's recorded steps (RegistrationReviews, append-only), oldest first. */
+function Timeline({ workflow }: { workflow: RegistrationWorkflow }) {
+  const reviews = workflow.timeline;
+  const open = workflow.supplementRequests.filter((r) => !r.resolvedAt);
+  if (reviews.length === 0 && open.length === 0) return null;
+  return (
+    <View accessibilityLabel="Dòng thời gian xử lý" style={{ gap: 10, padding: 16, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
+      <Text style={[text.headline, { color: colors.ink }]}>Dòng thời gian xử lý</Text>
+      {reviews.map((r) => (
+        <View key={r.id} style={{ gap: 2, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: colors.line }}>
+          <Text style={[text.subhead, { color: colors.ink, fontFamily: fonts.bold }]}>{reviewLine(r)}</Text>
+          <Text style={[text.footnote, { color: colors.muted }]}>
+            {r.officerName} · {formatVietnamDateTime(r.createdAt)}
+            {r.singleOfficerDecision ? ' · Phường một cán bộ' : ''}
+          </Text>
+          {r.opinion ? <Text style={[text.footnote, { color: colors.ink }]}>“{r.opinion}”</Text> : null}
+          {r.items.map((i) => (
+            <Text key={`${r.id}-${i.code}-${i.label}`} style={[text.footnote, { color: colors.muted }]}>
+              • {i.label}
+              {i.reason ? `: ${i.reason}` : ''}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {open.length > 0 ? (
+        <View style={{ gap: 2, padding: 12, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.sunken }}>
+          <Text style={[text.subhead, { color: colors.ink, fontFamily: fonts.bold }]}>Đang chờ người bán bổ sung</Text>
+          {open.map((r) => (
+            <Text key={r.id} style={[text.footnote, { color: colors.ink }]}>
+              • {r.label}
+              {r.reason ? `: ${r.reason}` : ''}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** What the file waits for when this officer has nothing left to do on it (reception shows its own card). */
+function waitingFor(workflow: RegistrationWorkflow): string | null {
+  const acting = workflow.allowedActions.filter((a) => a !== 'confirm-identity');
+  return acting.length === 0 ? waitingWords(workflow.status, workflow.assignedToName) : null;
+}
+
+/**
+ * Bước 5: a specialist takes an unassigned file themselves (the web's "Tôi nhận thẩm định hồ sơ
+ * này"); the server records it as the assignment step.
+ */
+function ClaimCard({ d, workflow, specialistId }: { d: WardEnrollmentDetail; workflow: RegistrationWorkflow; specialistId: number | undefined }) {
+  const cache = useQueryClient();
+  const claim = useMutation({
+    mutationFn: () => complianceApi.assignRegistration(d.id, specialistId!, workflow.status),
+    onSuccess: (next) => {
+      cache.setQueryData(workflowKey(d.id), next);
+      void cache.invalidateQueries({ queryKey: enrollmentKey(d.id) });
+      void cache.invalidateQueries({ queryKey: ['ward', 'inbox'] });
+      showToast('Bạn đã nhận thẩm định hồ sơ này');
+    },
+    onError: (err) => {
+      showToast(errorMessage(err), 'error');
+      if (err instanceof ApiError && err.status === 409) void cache.invalidateQueries({ queryKey: workflowKey(d.id) });
+    },
+  });
+  return (
+    <Button
+      label="Tôi nhận thẩm định hồ sơ này"
+      variant="secondary"
+      size={50}
+      icon={{ sf: 'hand.raised.fill', md: 'front_hand' }}
+      loading={claim.isPending}
+      disabled={specialistId == null}
+      onPress={() => claim.mutate()}
+    />
   );
 }

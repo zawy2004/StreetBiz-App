@@ -539,7 +539,7 @@ export function RegistrationDocumentsStep() {
   const [sending, setSending] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string>();
-  const [done, setDone] = useState<{ id: number; edited: boolean; ward: string } | null>(null);
+  const [done, setDone] = useState<{ id: number; edited: boolean; ward: string; feeDue?: boolean } | null>(null);
   const required = requiredSlots(draft.householdMembers);
   const missing = required.filter((s) => !draft.evidence.some((e) => evidenceSlot(e) === s.slot));
   const editing = draft.registrationId != null;
@@ -553,10 +553,14 @@ export function RegistrationDocumentsStep() {
       <>
         <Stack.Screen options={{ headerShown: false }} />
         <ResultView
-          title={done.edited ? 'Đã gửi lại hồ sơ' : 'Đã nộp hồ sơ'}
-          body={`${done.ward} sẽ xét và báo kết quả cho bạn qua thông báo.`}
+          title={done.feeDue ? 'Hồ sơ hợp lệ' : done.edited ? 'Đã gửi lại hồ sơ' : 'Đã nộp hồ sơ'}
+          body={
+            done.feeDue
+              ? `Nộp lệ phí để gửi hồ sơ tới ${done.ward}. Lệ phí không được hoàn lại khi hồ sơ bị từ chối.`
+              : `${done.ward} sẽ xét và báo kết quả cho bạn qua thông báo.`
+          }
           primary={{
-            label: 'Xem hồ sơ',
+            label: done.feeDue ? 'Nộp lệ phí' : 'Xem hồ sơ',
             onPress: () => {
               close();
               router.push(`/vendor/home/registrations/${done.id}` as Href);
@@ -582,7 +586,8 @@ export function RegistrationDocumentsStep() {
       // Began as a voice interview? Keep the officer's [AI] label (no-op otherwise).
       await afterWizardFiled(reg);
       void queryClient.invalidateQueries({ queryKey: REGISTRATIONS_KEY });
-      const result = { id: reg.registrationId, edited: editing, ward: ward?.unitName ?? 'Phường' };
+      // Bước 4: a ward that charges a fee keeps the filing a DRAFT until payOS confirms payment.
+      const result = { id: reg.registrationId, edited: editing, ward: ward?.unitName ?? 'Phường', feeDue: Boolean(reg.feeDue) };
       draft.reset();
       setDone(result);
     } catch (err) {
