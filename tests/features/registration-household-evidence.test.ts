@@ -39,7 +39,10 @@ describe('household registration documents (BR-07)', () => {
       'HOUSEHOLD_AUTHORIZATION',
     ]);
     expect(slots[2]).toMatchObject({ type: 'HOUSEHOLD_MEMBER_ID', label: 'CCCD/hộ chiếu của Phạm Văn Hùng' });
-    expect(requiredEvidence(2)).toContain('HOUSEHOLD_AUTHORIZATION');
+    // HKD-10: the minutes or the authorisation -- either one -- so neither is required on its own.
+    expect(slots.slice(-2).map((s) => s.oneOf)).toEqual(['household-authorization', 'household-authorization']);
+    expect(requiredEvidence(2)).not.toContain('HOUSEHOLD_AUTHORIZATION');
+    expect(requiredEvidence(2)).not.toContain('HOUSEHOLD_MEETING_MINUTES');
   });
 
   it('keeps each member\'s ID in its own slot and moves later ones up when a member leaves', () => {
