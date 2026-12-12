@@ -1,4 +1,11 @@
-import { EVIDENCE_TYPE, vendorRegistrationApi, type ApiRegistration, type RegistrationPayload } from '@/core/api';
+import {
+  ENTRY_ROUTE,
+  EVIDENCE_TYPE,
+  REGISTRATION_FORM,
+  vendorRegistrationApi,
+  type ApiRegistration,
+  type RegistrationPayload,
+} from '@/core/api';
 import { evidenceSlot, parseVndAmount, useNewRegistrationStore } from './new-registration-store';
 
 /**
@@ -43,21 +50,66 @@ export async function submitRegistrationDraft(): Promise<ApiRegistration> {
     idIssuedPlace: draft.idIssuedPlace.trim() || null,
     permanentAddress: draft.permanentAddress.trim() || null,
     contactAddress: draft.contactAddress.trim() || null,
-    businessLine: draft.businessLine.trim() || null,
-    businessLineCode: draft.businessLineCode.trim() || null,
+    // The legacy columns mirror the main line of the table (or what the voice assistant heard).
+    businessLine:
+      draft.businessLines.find((l) => l.isMain && l.lineName.trim())?.lineName.trim() ??
+      (draft.businessLine.trim() || null),
+    businessLineCode:
+      draft.businessLines.find((l) => l.isMain && l.lineCode.trim())?.lineCode.trim() ??
+      (draft.businessLineCode.trim() || null),
     capitalAmount: parseVndAmount(draft.capitalAmount),
     laborCount: draft.laborCount.trim() ? Number(draft.laborCount) : null,
     plannedStartDate: draft.plannedStartDate || null,
     foodSafetyCommitment: draft.foodSafetyCommitment,
     householdMembers: draft.householdMembers
       .filter((m) => m.fullName.trim())
-      .map((m) => ({
+      .map((m, index) => ({
         fullName: m.fullName.trim(),
         dateOfBirth: m.dateOfBirth || null,
         idNumber: m.idNumber.trim() || null,
         relationshipToOwner: m.relationshipToOwner.trim() || null,
         capitalContribution: parseVndAmount(m.capitalContribution),
+        gender: m.gender || null,
+        nationality: m.nationality.trim() || null,
+        ethnicity: m.ethnicity.trim() || null,
+        permanentAddress: m.permanentAddress.trim() || null,
+        currentAddress: m.currentAddress.trim() || null,
+        // Mẫu số 1 mục 7: the owner is the first row of the members table.
+        isOwner: draft.registrationForm === REGISTRATION_FORM.household && index === 0,
       })),
+    // ---- Mẫu số 1 and the entry route ----
+    entryRoute: draft.entryRoute,
+    registrationForm: draft.registrationForm,
+    businessNameForeign: draft.businessNameForeign.trim() || null,
+    businessNameShort: draft.businessNameShort.trim() || null,
+    hqPhone: draft.hqPhone.trim() || null,
+    noFixedLocation: draft.noFixedLocation,
+    currentAddress: draft.currentAddress.trim() || null,
+    idExpiryDate: draft.idExpiryDate || null,
+    taxNoticeAddress: draft.taxNoticeAddress.trim() || null,
+    vatMethod: draft.vatMethod,
+    commitDataSharing: draft.commitDataSharing,
+    commitEligibility: draft.commitEligibility,
+    commitPremises: draft.noFixedLocation ? false : draft.commitPremises,
+    commitTruthful: draft.commitTruthful,
+    ethnicityConsent: draft.ethnicityConsent,
+    idImageConsent: draft.biometricConsent,
+    ocrConfirmed: draft.ocrConfirmed,
+    // A table with no named line (the voice assistant fills only `businessLine`) lets the server
+    // derive the main line from `businessLine`/`businessLineCode`, as for an older client.
+    businessLines: draft.businessLines.some((l) => l.lineName.trim())
+      ? draft.businessLines
+          .filter((l) => l.lineName.trim())
+          .map((l) => ({ lineCode: l.lineCode.trim() || null, lineName: l.lineName.trim(), isMain: l.isMain }))
+      : undefined,
+    ...(draft.entryRoute === ENTRY_ROUTE.existingCertificate
+      ? {
+          householdBusinessCode: draft.householdBusinessCode.trim() || null,
+          existingCertificateIssuedOn: draft.existingCertificateIssuedOn || null,
+          existingCertificateIssuer: draft.existingCertificateIssuer.trim() || null,
+        }
+      : {}),
+    lowIncomeDeclared: draft.entryRoute === ENTRY_ROUTE.exemptItinerant ? draft.lowIncomeDeclared : undefined,
   };
 
   // Editing, or retrying after this wizard already created the application: update

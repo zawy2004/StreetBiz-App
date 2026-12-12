@@ -132,6 +132,25 @@ export type WardEnrollmentItem = {
   /** The real vendor_id a violation record (recordViolation's vendorId) must use -- not `id`
    * above, which is the registration id. */
   vendorId: number;
+  /** When the current filing was sent, and the day its result is due. Absent from older servers. */
+  submittedAt?: string | null;
+  resultDueOn?: string | null;
+  isOverdue?: boolean;
+  /** Bước 4: the receipt given at reception ({mã phường}-{yyMMdd}-{0001}). */
+  receiptNumber?: string | null;
+  receivedAt?: string | null;
+  /** Working days left until resultDueOn (negative once overdue); null when not with the ward. */
+  workingDaysLeft?: number | null;
+};
+
+/** Bước 4: where a filed registration stands at the desk (a subset of the server's procedure). */
+export type WardEnrollmentProcedure = {
+  receiptNumber: string | null;
+  submittedAt: string | null;
+  resultDueOn: string | null;
+  isOverdue: boolean;
+  receivedAt?: string | null;
+  workingDaysLeft?: number | null;
 };
 /** Mẫu số 01 Phụ lục II, Thông tư 68/2025/TT-BTC -- chủ hộ kinh doanh. */
 export type WardOwnerProfile = {
@@ -197,6 +216,7 @@ export type WardEnrollmentDetail = WardEnrollmentItem & {
    * -- the review is the same. Absent from servers older than the voice assistant. */
   assistedByAi?: boolean;
   kycChecks: WardKycCheck[];
+  procedure?: WardEnrollmentProcedure | null;
 };
 
 export type WardRentalApplicationItem = {
@@ -606,6 +626,8 @@ export const complianceApi = {
       `/ward/enrollments?${new URLSearchParams({ ...(status ? { status } : {}), page: String(page) })}`,
     ),
   getEnrollment: (id: string) => apiGet<WardEnrollmentDetail>(`/ward/enrollments/${id}`),
+  /** Bước 4: receives a filed registration (SUBMITTED -> RECEIVED): receipt number and due day. */
+  receiveEnrollment: (id: string) => apiPost<WardEnrollmentDetail>(`/ward/enrollments/${id}/receive`),
   /** Households of the ward for a violation record, searched on the server by store name, owner,
    * phone or slot code (tone marks ignored). An empty query returns the first 20. */
   searchViolationTargets: (query: string) =>
@@ -858,7 +880,10 @@ export const actionLabels: Record<string, string> = {
 export const statusLabels: Record<string, string> = {
   PENDING: 'Chờ xử lý',
   SUBMITTED: 'Chờ xét duyệt',
-  UNDER_REVIEW: 'Đang xét duyệt',
+  RECEIVED: 'Đã tiếp nhận',
+  UNDER_REVIEW: 'Đang thẩm định',
+  PENDING_APPROVAL: 'Chờ phê duyệt',
+  AWAITING_TAX_CODE: 'Đang cấp mã số',
   MORE_INFORMATION_REQUIRED: 'Chờ bổ sung giấy tờ',
   ACCEPTED_BY_RECEIVER: 'Bên nhận đã đồng ý',
   APPROVED: 'Đã duyệt',
@@ -886,3 +911,14 @@ export const evidenceLabels: Record<string, string> = {
   HOUSEHOLD_MEETING_MINUTES: 'Biên bản họp thành viên hộ gia đình',
   HOUSEHOLD_AUTHORIZATION: 'Văn bản ủy quyền làm chủ hộ kinh doanh',
 };
+
+/** Bước 4: "Còn 2 ngày làm việc", "Hạn hôm nay", "Quá hạn 1 ngày làm việc". */
+export function workingDaysLabel(left: number): string {
+  if (left < 0) return `Quá hạn ${-left} ngày làm việc`;
+  if (left === 0) return 'Hạn hôm nay';
+  return `Còn ${left} ngày làm việc`;
+}
+
+/** Bước 4: red once overdue, amber at one working day or less, neutral otherwise. */
+export const workingDaysTone = (left: number): 'danger' | 'pending' | 'neutral' =>
+  left < 0 ? 'danger' : left <= 1 ? 'pending' : 'neutral';

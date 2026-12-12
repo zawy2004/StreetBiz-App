@@ -27,13 +27,14 @@ export const STEP_HREF = {
 } as const;
 export type StepKey = keyof typeof STEP_HREF;
 const STEP_NAMES: Record<StepKey, string> = {
-  type: 'Bạn bán theo cách nào?',
-  details: 'Hộ kinh doanh của bạn',
-  owner: 'Chủ hộ và CCCD',
-  business: 'Ngành nghề và cam kết',
-  documents: 'Giấy tờ và nộp hồ sơ',
+  type: 'Lối vào: bạn đăng ký theo cách nào?',
+  owner: 'Chủ hộ kinh doanh',
+  details: 'Hộ kinh doanh: tên và trụ sở',
+  business: 'Ngành nghề, vốn và thuế',
+  documents: 'Cam kết và nộp hồ sơ',
 };
-const ORDER: StepKey[] = ['type', 'details', 'owner', 'business', 'documents'];
+/** Mẫu số 1 order, as on the web: lối vào, chủ hộ, mục 1–2, mục 3–5, cam kết. */
+const ORDER: StepKey[] = ['type', 'owner', 'details', 'business', 'documents'];
 
 export const goStep = (s: StepKey) => router.push(STEP_HREF[s] as Href);
 /** Back to an earlier step already in the flow's stack (the review's "Sửa"), without stacking a copy. */

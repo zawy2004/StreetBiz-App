@@ -7,7 +7,7 @@ import { Button } from '@/components/common/Button';
 import { Icon } from '@/components/common/Icon';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState } from '@/components/feedback/States';
-import type { ApiRegistration } from '@/core/api';
+import { WITH_WARD_STATUSES, type ApiRegistration } from '@/core/api';
 import { useRegistrations } from '@/features/business-registrations/useRegistrations';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { RoundButton, Signboard, useLightStatusBar } from '@/ui';
@@ -21,7 +21,7 @@ type Step = {
   cta?: { label: string; to: string };
 };
 
-const ACTIVE = ['SUBMITTED', 'UNDER_REVIEW', 'MORE_INFORMATION_REQUIRED'];
+const ACTIVE = [...WITH_WARD_STATUSES, 'MORE_INFORMATION_REQUIRED'];
 
 /** The registration that best says where the vendor stands (the web's pickActive). */
 function pickActive(registrations: ApiRegistration[]) {
@@ -37,7 +37,7 @@ function buildSteps(registrations: ApiRegistration[]): Step[] {
   const status = active?.registrationStatus;
   const regPath = active ? `/vendor/home/registrations/${active.registrationId}` : null;
   const approved = status === 'APPROVED';
-  const pending = status === 'SUBMITTED' || status === 'UNDER_REVIEW';
+  const pending = !!status && WITH_WARD_STATUSES.includes(status);
   const needInfo = status === 'MORE_INFORMATION_REQUIRED';
   const rejected = status === 'REJECTED';
   const hasFiled = Boolean(active) && ACTIVE.includes(status ?? '');

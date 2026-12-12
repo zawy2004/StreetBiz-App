@@ -29,7 +29,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { daypart, Plate, RoundButton, Section, Signboard, type Daypart, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVnd } from '@/utils/format';
 import { useWardDashboard } from '../useWardReports';
-import { complianceApi, type WardRenewalItem } from '../ward-api';
+import { complianceApi, workingDaysLabel, workingDaysTone, type WardRenewalItem } from '../ward-api';
 
 const go = (href: string) => router.push(href as Href);
 const todayVi = () => new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -285,6 +285,10 @@ type QueueItem = {
   reasons: string[];
   fastTrack?: boolean;
   overdue?: boolean;
+  /** Bước 4: working days left until the due day (negative once overdue). */
+  daysLeft?: number | null;
+  /** The due day (yyyy-MM-dd), for ordering within the same risk. */
+  dueOn?: string | null;
   submittedAt: string;
   href: string;
 };
@@ -339,7 +343,10 @@ export function WardInboxScreen() {
         status: r.status,
         risk: q?.score ?? 0,
         reasons: (q?.breakdown ?? []).map((b) => `${b.reason} (+${b.points}đ)`),
-        submittedAt: r.createdAt,
+        overdue: r.isOverdue ?? false,
+        daysLeft: r.workingDaysLeft ?? null,
+        dueOn: r.resultDueOn ?? null,
+        submittedAt: r.submittedAt ?? r.createdAt,
         href: `/ward/inbox/registrations/${r.id}`,
       };
     });
@@ -383,7 +390,9 @@ export function WardInboxScreen() {
         href: `/ward/inbox/renewals/${rn.id}`,
       };
     });
-    return [...regs, ...apps, ...rens].sort((a, b) => b.risk - a.risk);
+    // Riskiest first; within the same risk, the nearest due day first (Hạn xử lý).
+    const due = (i: QueueItem) => i.dueOn ?? '9999-12-31';
+    return [...regs, ...apps, ...rens].sort((a, b) => b.risk - a.risk || due(a).localeCompare(due(b)));
   }, [enrollments, rentPending, rentReview, rentMore, renewals, risk]);
   const fast = renewals.filter((r) => r.isFastTrackEligible);
   const visible = category === 'ALL' ? items : category === 'FAST' ? items.filter((i) => i.fastTrack) : items.filter((i) => i.category === category);
@@ -399,7 +408,7 @@ export function WardInboxScreen() {
         <View style={{ flexDirection: 'row', paddingVertical: 14 }}>
           <Tally label="Đang chờ" value={loading ? '…' : String(items.length)} ink={colors.ink} />
           <Tally label="Cần xem kỹ" value={loading ? '…' : String(items.filter((i) => i.risk > 0).length)} ink={colors.onMango} divider />
-          <Tally label="Quá hạn" value={loading ? '…' : String(renewals.filter((r) => r.isOverdue).length)} ink={colors.onDanger} divider />
+          <Tally label="Quá hạn" value={loading ? '…' : String(items.filter((i) => i.overdue).length)} ink={colors.onDanger} divider />
         </View>
       </View>
 
@@ -542,6 +551,7 @@ function QueueRow({ item, first }: { item: QueueItem; first?: boolean }) {
           {item.priority ? <StatusPill label="Ưu tiên xét nhanh" tone="ok" /> : null}
           {item.fastTrack ? <AiTag label="Xét nhanh" /> : null}
           {item.risk > 0 ? <StatusPill label={`Rủi ro ${item.risk}đ`} tone="pending" /> : null}
+          {item.daysLeft != null ? <StatusPill label={workingDaysLabel(item.daysLeft)} tone={workingDaysTone(item.daysLeft)} /> : null}
           <Text style={[text.caption, tabular, { color: colors.muted }]}>Nộp {formatVietnamDate(item.submittedAt)}</Text>
         </View>
         {item.reasons.length ? (

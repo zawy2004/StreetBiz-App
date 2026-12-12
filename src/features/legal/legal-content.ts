@@ -907,3 +907,83 @@ export const LEGAL_BASIS: LegalDocument = {
     },
   ],
 };
+
+// ---------------------------------------------------------------------------------------------
+/**
+ * Bước 10: "Chính sách xử lý dữ liệu" for the household business registration (Luật Bảo vệ dữ
+ * liệu cá nhân 91/2025/QH15, Nghị định 356/2025). Its version is the consent_text_version every
+ * ConsentRecords row carries (DataPolicy.Version in the backend): change both together.
+ */
+export const DATA_POLICY_VERSION = '2026-12';
+
+export const DATA_POLICY_ROUTE = '/legal/data-policy';
+
+export const DATA_POLICY: LegalDocument = {
+  title: 'Chính sách xử lý dữ liệu cá nhân',
+  summary: `Dữ liệu StreetBiz thu thập khi đăng ký hộ kinh doanh, mục đích, thời gian lưu và quyền của bạn. Phiên bản ${DATA_POLICY_VERSION}.`,
+  updatedAt: '10/12/2026',
+  highlights: [
+    'Mỗi mục đích xử lý có một lần đồng ý riêng; bạn rút lại được bất cứ lúc nào ở cuối trang này.',
+    'Số định danh luôn hiển thị dạng che với cán bộ; chỉ cán bộ đang thụ lý hồ sơ được xem đầy đủ, phải ghi mục đích và mỗi lần xem đều được ghi nhật ký.',
+    'Ảnh CCCD và ảnh chân dung chỉ mở qua đường dẫn tạm thời (hết hạn sau 5 phút), không có đường dẫn công khai.',
+    'Trang tra cứu QR, bản đồ và trang quầy không bao giờ hiển thị số định danh, ngày sinh, dân tộc hay địa chỉ cư trú.',
+  ],
+  sections: [
+    {
+      id: 'du-lieu',
+      title: 'Dữ liệu thu thập và mục đích',
+      blocks: [
+        {
+          kind: 'table',
+          head: ['Dữ liệu', 'Mục đích', 'Đồng ý'],
+          rows: [
+            [
+              'Họ tên, ngày sinh, giới tính, quốc tịch, số định danh, địa chỉ thường trú và liên lạc, ngành nghề, vốn, thành viên hộ',
+              'Lập và xử lý hồ sơ đăng ký hộ kinh doanh (Mẫu số 1–6 Thông tư 68/2025), cấp mã số hộ kinh doanh',
+              'REGISTRATION_PROCESSING',
+            ],
+            ['Ảnh hai mặt CCCD', 'Để phường đối chiếu với bản chính', 'ID_IMAGE_STORAGE'],
+            ['Dân tộc', 'Ghi vào Mẫu số 1 (dữ liệu cá nhân nhạy cảm)', 'ETHNICITY'],
+            ['Ảnh chân dung', 'Đối chiếu khuôn mặt với ảnh CCCD (tùy chọn)', 'SELFIE'],
+          ],
+        },
+      ],
+    },
+    {
+      id: 'luu-giu',
+      title: 'Thời gian lưu',
+      blocks: [
+        {
+          kind: 'list',
+          items: [
+            'Ảnh CCCD và ảnh chân dung của hồ sơ bị từ chối hoặc đã rút: xóa sau 90 ngày.',
+            'Ảnh của hồ sơ nháp bỏ dở quá 30 ngày: xóa.',
+            'Hồ sơ đã được cấp Giấy chứng nhận: lưu theo thời hạn lưu trữ hồ sơ hành chính.',
+            'Mỗi lần xóa theo thời hạn đều được ghi nhật ký.',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'quyen',
+      title: 'Quyền của bạn',
+      blocks: [
+        {
+          kind: 'list',
+          items: [
+            'Được biết dữ liệu nào được xử lý và vì sao (trang này).',
+            'Rút lại đồng ý: rút "Dân tộc" thì giá trị dân tộc bị xóa và Mẫu số 1 để trống ô này; rút "Ảnh chân dung" thì ảnh bị xóa.',
+            'Xem và sửa thông tin hồ sơ của mình; yêu cầu thay đổi qua thủ tục Mẫu số 2.',
+            'Khiếu nại về việc xử lý dữ liệu cá nhân tới UBND phường nơi nộp hồ sơ.',
+          ],
+        },
+        {
+          kind: 'note',
+          tone: 'info',
+          title: 'Rút lại đồng ý xử lý hồ sơ',
+          text: 'Phường không thể xét hồ sơ khi không còn được phép xử lý dữ liệu của bạn; hãy dừng thủ tục (Mẫu số 6) nếu không muốn tiếp tục.',
+        },
+      ],
+    },
+  ],
+};
