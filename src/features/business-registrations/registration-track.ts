@@ -38,6 +38,18 @@ export type RegistrationTrackModel = {
 const dayMonth = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : undefined;
 
+/**
+ * Bước 5–6: the ward's four steps as the vendor sees them —
+ * Đã nộp → Đã tiếp nhận → Đang thẩm định → Chờ phê duyệt → Đang cấp mã số → Đã cấp.
+ */
+const IN_REVIEW_NOTES = {
+  SUBMITTED: 'Chờ tiếp nhận',
+  RECEIVED: 'Đã tiếp nhận',
+  UNDER_REVIEW: 'Đang thẩm định',
+  PENDING_APPROVAL: 'Chờ phê duyệt',
+  AWAITING_TAX_CODE: 'Đang cấp mã số',
+} as const;
+
 /** Pure mapping from a registration status (+ its dates) to the three stops. */
 export function registrationTrack(
   status: RegistrationStatus | string,
@@ -66,21 +78,14 @@ export function registrationTrack(
         progress: 0,
       };
     case 'SUBMITTED':
-      return {
-        steps: [
-          step('submitted', 'done', submittedOn),
-          step('review', 'current', 'Chờ xét'),
-          step('result', 'todo'),
-        ],
-        currentIndex: 1,
-        tone: 'pending',
-        progress: 0.5,
-      };
+    case 'RECEIVED':
     case 'UNDER_REVIEW':
+    case 'PENDING_APPROVAL':
+    case 'AWAITING_TAX_CODE':
       return {
         steps: [
           step('submitted', 'done', submittedOn),
-          step('review', 'current', 'Đang xét'),
+          step('review', 'current', IN_REVIEW_NOTES[status]),
           step('result', 'todo'),
         ],
         currentIndex: 1,

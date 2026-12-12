@@ -9,6 +9,7 @@ import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { Screen } from '@/components/layout/Screen';
 import { colors, fonts, radius, shadow, text } from '@/theme';
+import { FilingConsents } from '../components/RegistrationParties';
 import { RegistrationCard } from '../components/RegistrationParts';
 import { useNewRegistrationStore } from '../new-registration-store';
 import { useRegistrations } from '../useRegistrations';
@@ -50,6 +51,7 @@ export function RegistrationsListScreen() {
       footer={<Button label="Đăng ký kinh doanh mới" size={56} icon={{ sf: 'plus', md: 'add' }} onPress={startNew} />}
     >
       <Stack.Screen options={{ title: 'Hồ sơ đăng ký' }} />
+      <FilingConsents />
       {registrations.some((r) => r.registrationStatus === 'MORE_INFORMATION_REQUIRED') ? (
         <Banner tone="warning">Có hồ sơ phường yêu cầu bổ sung. Mở hồ sơ để xem lời nhắn và cập nhật.</Banner>
       ) : null}
