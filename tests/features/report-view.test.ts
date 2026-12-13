@@ -72,6 +72,16 @@ describe('closing a report (WARD-19 validation before the server checks again)',
     expect(resolveErrors('MEDIATED', 'Đã hoàn tiền', '1.5', 70_000).refund).toBe('Số tiền hoàn là số nguyên VND không âm.');
   });
 
+  it('"Chưa xác lập" needs what the officer saw and a follow-up check of 1 to 30 days', () => {
+    expect(resolveErrors('NOT_CONFIRMED', ' ', '', null).note).toBe('Ghi lại cán bộ đã thấy gì khi đến kiểm tra.');
+    expect(resolveErrors('NOT_CONFIRMED', 'Quầy đã thu gọn trong ô', '', null, '7')).toEqual({});
+    expect(resolveErrors('NOT_CONFIRMED', 'Quầy đã thu gọn trong ô', '', null, '30')).toEqual({});
+    expect(resolveErrors('NOT_CONFIRMED', 'Quầy đã thu gọn trong ô', '', null, '0').days).toBe('Từ 1 đến 30 ngày.');
+    expect(resolveErrors('NOT_CONFIRMED', 'Quầy đã thu gọn trong ô', '', null, '45').days).toBe('Từ 1 đến 30 ngày.');
+    expect(resolveErrors('NOT_CONFIRMED', 'Quầy đã thu gọn trong ô', '', null, '').days).toBe('Từ 1 đến 30 ngày.');
+    expect(reportStatusLabel({ status: 'REVIEWED', resolution: 'NOT_CONFIRMED' })).toEqual({ label: 'Chưa xác lập được vi phạm', tone: 'pending' });
+  });
+
   it('caps the note at 500 characters', () => {
     expect(resolveErrors('DISMISSED', 'x'.repeat(501), '', null).note).toBe('Tối đa 500 ký tự.');
   });

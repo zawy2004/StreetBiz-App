@@ -15,7 +15,6 @@ import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
 import { showToast } from '@/components/feedback/Toast';
-import { useFilePicker } from '@/components/forms/FileSourceSheet';
 import { DateField } from '@/components/forms/DateField';
 import { TextField } from '@/components/forms/TextField';
 import { QrScanner, ScannerPanel } from '@/components/scan/QrScanner';
@@ -25,7 +24,6 @@ import { StepProgress } from '@/components/native/StepFlow';
 import { StatusPill } from '@/components/status/StatusPill';
 import { errorMessage } from '@/core/api';
 import { env } from '@/core/config/env';
-import type { PickedFile } from '@/core/api/upload';
 import { statusLabel } from '@/core/constants/status-labels';
 import { Checkbox } from '@/features/authentication/components/auth-parts';
 import { detectPosition } from '@/features/buyer-discovery/geolocation';
@@ -44,6 +42,8 @@ import { ConfiscationChoice, ExhibitDraftRows, ExhibitRow, SuspensionTermPicker 
 import { ViolationTargetPicker, type PickedTarget } from '../components/ViolationTargetPicker';
 import { EMPTY_EXHIBIT, HOLD_EXTENSION_OPTIONS, calendarDay, exhibitFromDraft, extensionLimit, parseSuspensionMonths, suspensionFrame, type ExhibitDraft } from '../sanction-form-utils';
 import { daysUntil, parseFineBracket, vnDateOf } from '../violation-utils';
+import { takeEvidencePhoto, type EvidencePhoto } from '../evidence-photo';
+import { VERIFICATION_NOTE, basisProblem, recordHref } from '../violation-basis';
 import { complianceApi, violationTypeLabels, wardApi, type ExhibitHoldExtensionGround, type InspectPermitResult, type SanctionForm, type ViolationExhibitInput, type WardViolationDetail } from '../ward-api';
 
 /** Every drafted exhibit as the API takes it, or the first problem in words. */
@@ -81,15 +81,17 @@ async function quickPosition() {
 export function PermitScanScreen() {
   useLightStatusBar();
   const online = useOnline();
-  const picker = useFilePicker();
+  // Opened from a citizen report's record form: this scan is what the record will rest on.
+  const sourceReportId = positiveParam(useLocalSearchParams<{ sourceReportId?: string }>().sourceReportId);
   const [code, setCode] = useState('');
-  const [photo, setPhoto] = useState<PickedFile | null>(null);
+  // Camera only, with where and when it was taken (the evidence a record may rest on).
+  const [photo, setPhoto] = useState<EvidencePhoto | null>(null);
   const [panel, setPanel] = useState<'code' | 'stats' | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const last = useRef<{ v: string; at: number } | null>(null);
   const inspect = useMutation({
     mutationFn: async (payload: string) => {
-      const [point, uploaded] = await Promise.all([quickPosition(), photo ? complianceApi.uploadEvidence(photo) : Promise.resolve(undefined)]);
+      const [point, uploaded] = await Promise.all([quickPosition(), photo ? complianceApi.uploadEvidence(photo, photo.capture) : Promise.resolve(undefined)]);
       // A printed price board's QR is a link wrapping the same signed token: send the token.
       return complianceApi.inspectPermit(parsePermitQr(payload).token, point?.latitude, point?.longitude, uploaded?.fileUrl);
     },
@@ -120,7 +122,7 @@ export function PermitScanScreen() {
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <Stack.Screen options={{ headerShown: false }} />
         <ScrollView contentContainerStyle={{ paddingBottom: 40, gap: 18 }}>
-          <InspectVerdict result={result} checkedAt={checkedAt} onAgain={again} />
+          <InspectVerdict result={result} checkedAt={checkedAt} onAgain={again} sourceReportId={sourceReportId} />
         </ScrollView>
       </View>
     );
@@ -128,7 +130,7 @@ export function PermitScanScreen() {
 
   const errorText = inspect.isError ? errorMessage(inspect.error) : null;
   const pickPhoto = async () => {
-    const f = await picker.pick('Ảnh hiện trường', false);
+    const f = await takeEvidencePhoto().catch(() => null);
     if (f) setPhoto(f);
   };
   return (
@@ -151,6 +153,11 @@ export function PermitScanScreen() {
         }
         notice={
           <>
+            {sourceReportId ? (
+              <Banner tone="info" title={`Kiểm tra phản ánh #${sourceReportId}`}>
+                Quét mã QR giấy phép của ô bị phản ánh, bật định vị. Biên bản lập từ lượt quét này mới có căn cứ; phản ánh chỉ là nguồn tin.
+              </Banner>
+            ) : null}
             {!online ? <Banner tone="warning">Mất kết nối. Giấy phép chỉ được kiểm tra trực tiếp với máy chủ.</Banner> : null}
             {errorText && panel !== 'code' ? <Banner tone="danger" action={{ label: 'Thử lại', onPress: again }}>{errorText}</Banner> : null}
             {photo ? (
@@ -178,8 +185,8 @@ export function PermitScanScreen() {
               {photo ? <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : <Icon sf="camera.fill" md="photo_camera" size={24} color={colors.onMango} />}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>{photo ? 'Đã chọn ảnh hiện trường' : 'Ảnh hiện trường (không bắt buộc)'}</Text>
-              <Text style={[text.footnote, { color: colors.muted }]}>[AI] gợi ý quầy có lấn ra ngoài ô hay không. Chỉ để tham khảo. Ảnh cũng đi kèm lần quét QR tiếp theo.</Text>
+              <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>{photo ? 'Đã chụp ảnh hiện trường' : 'Ảnh hiện trường (không bắt buộc)'}</Text>
+              <Text style={[text.footnote, { color: colors.muted }]}>Chụp bằng camera, kèm vị trí. [AI] gợi ý quầy có lấn ra ngoài ô hay không, chỉ để tham khảo. Ảnh đi kèm lần quét QR tiếp theo.</Text>
             </View>
             <Icon sf={photo ? 'arrow.triangle.2.circlepath' : 'plus'} md={photo ? 'sync' : 'add'} size={16} color={colors.muted} />
           </Pressable>
@@ -191,7 +198,6 @@ export function PermitScanScreen() {
           {env.enableAiCompliance ? <GeofenceDrift /> : null}
         </ScannerPanel>
       </QrScanner>
-      {picker.sheet}
     </>
   );
 }
@@ -201,14 +207,14 @@ export function PermitScanScreen() {
  * the word in sign lettering and the time the server answered; then the stall's pass (vendor,
  * slot plate, allowed size, validity, distance), the [AI] advice, and what the officer can do.
  */
-function InspectVerdict({ result: r, checkedAt, onAgain }: { result: InspectPermitResult; checkedAt: number | null; onAgain: () => void }) {
+function InspectVerdict({ result: r, checkedAt, onAgain, sourceReportId }: { result: InspectPermitResult; checkedAt: number | null; onAgain: () => void; sourceReportId?: number }) {
   const answered = checkedAt ? `Máy chủ trả lời lúc ${new Date(checkedAt).toLocaleTimeString('vi-VN')}` : undefined;
   if (!r.found) {
     return (
       <>
         <Signboard color={colors.danger} kerb={false} line2Color={colors.white} line1="Không tìm thấy" line2="giấy phép" caption={`Mã không khớp giấy phép nào. Quầy có thể đang kinh doanh không phép.${answered ? ` ${answered}.` : ''}`} />
         <View style={{ paddingHorizontal: 20, gap: 12 }}>
-          <Button label="Lập biên bản vi phạm" size={56} icon={{ sf: 'exclamationmark.triangle.fill', md: 'gavel' }} onPress={() => go('/ward/patrol/violations/new')} />
+          <Button label="Lập biên bản vi phạm" size={56} icon={{ sf: 'exclamationmark.triangle.fill', md: 'gavel' }} onPress={() => go(recordHref(r, sourceReportId))} />
           <Button label="Quét mã khác" variant="secondary" icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={onAgain} />
         </View>
       </>
@@ -282,7 +288,7 @@ function InspectVerdict({ result: r, checkedAt, onAgain }: { result: InspectPerm
         {valid ? <Button label="Quét mã khác" variant="sign" size={56} icon={{ sf: 'qrcode.viewfinder', md: 'qr_code_scanner' }} onPress={onAgain} /> : null}
         {ownWard ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button label="Lập biên bản" variant={valid ? 'secondary' : 'primary'} icon={{ sf: 'exclamationmark.triangle.fill', md: 'gavel' }} onPress={() => go(`/ward/patrol/violations/new?contractId=${r.contractId ?? ''}&slotId=${r.slotId ?? ''}&vendorId=${r.vendorId ?? ''}`)} style={{ flex: 1 }} />
+            <Button label="Lập biên bản" variant={valid ? 'secondary' : 'primary'} icon={{ sf: 'exclamationmark.triangle.fill', md: 'gavel' }} onPress={() => go(recordHref(r, sourceReportId))} style={{ flex: 1 }} />
             {r.permitId ? <Button label={r.effectiveStatus === 'SUSPENDED' ? 'Gỡ đình chỉ / thu hồi' : 'Đình chỉ / thu hồi'} variant="secondary" onPress={() => go(`/ward/patrol/permits/${r.permitId}/action${r.effectiveStatus === 'SUSPENDED' ? '?suspended=1' : ''}`)} style={{ flex: 1 }} /> : null}
           </View>
         ) : null}
@@ -318,7 +324,7 @@ function ActionStamp({ label, ink }: { label: string; ink: string }) {
   );
 }
 
-type PermitAction = 'SUSPEND' | 'REINSTATE' | 'REVOKE';
+type PermitAction = 'SUSPEND' | 'REINSTATE';
 
 const PERMIT_ACTIONS = {
   SUSPEND: {
@@ -331,27 +337,22 @@ const PERMIT_ACTIONS = {
     effect: 'sẽ có hiệu lực trở lại đến hết thời hạn hợp đồng', title: 'Cho bán lại',
     detail: 'Dùng khi hộ đã khắc phục vi phạm.', icon: { sf: 'checkmark.circle.fill', md: 'check_circle' },
   },
-  REVOKE: {
-    label: 'Thu hồi', short: 'Thu hồi', done: 'Đã thu hồi giấy phép', ask: 'Thu hồi giấy phép vĩnh viễn?',
-    effect: 'sẽ không còn hiệu lực', title: 'Vĩnh viễn',
-    detail: 'Thu hồi là vĩnh viễn: hợp đồng kết thúc, ô được mở lại.', icon: { sf: 'xmark.octagon.fill', md: 'block' },
-  },
 } as const;
 
 /**
- * W11 Đình chỉ / gỡ đình chỉ / thu hồi giấy phép (WARD-11, BR-35), v5 (screens/v5/ward-ops.md): the permit as
- * a pass with the ward's stamp for the chosen action across it, what the action does, a 5–500
- * character reason, and a native confirmation. The confirming button is the danger red.
+ * W11 Đình chỉ / gỡ đình chỉ giấy phép (WARD-11, BR-35), v5 (screens/v5/ward-ops.md): the permit as
+ * a pass with the ward's stamp for the action across it, what the action does, a 5–500 character
+ * reason, and a native confirmation. Revoking is not a tap here: it is the two-step procedure
+ * (notice, the household's explanation, the decision and its settlement) on the ward's web desk.
  */
 export function PermitActionScreen() {
   const { permitId, suspended } = useLocalSearchParams<{ permitId: string; suspended?: string }>();
   const cache = useQueryClient();
   // A suspended permit can be reinstated; any other one can be suspended.
   const first = suspended ? 'REINSTATE' : 'SUSPEND';
-  const [action, setAction] = useState<PermitAction>(first);
+  const action: PermitAction = first;
   const words = PERMIT_ACTIONS[action];
   const [reason, setReason] = useState('');
-  const [threshold, setThreshold] = useState(false);
   // The ward suspends the permit it issued (a management measure, not the tước-giấy-phép sanction
   // of Điều 25 Luật XLVPHC, which only a sanction decision imposes): 1 to 24 months, or '' to
   // leave it open until reinstated.
@@ -359,7 +360,7 @@ export function PermitActionScreen() {
   const term = action === 'SUSPEND' ? (parseSuspensionMonths(months) ?? undefined) : undefined;
   const termInvalid = action === 'SUSPEND' && months.trim() !== '' && term === undefined;
   const submit = useMutation({
-    mutationFn: () => complianceApi.permitAction(Number(permitId), action, reason.trim(), threshold, term),
+    mutationFn: () => complianceApi.permitAction(Number(permitId), action, reason.trim(), term),
     onSuccess: async () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       showToast(term ? `${words.done} trong ${term} tháng` : words.done);
@@ -374,14 +375,13 @@ export function PermitActionScreen() {
       { text: 'Quay lại', style: 'cancel' },
       { text: words.short, style: action === 'REINSTATE' ? 'default' : 'destructive', onPress: () => submit.mutate() },
     ]);
-  const revoke = action === 'REVOKE';
   const reinstate = action === 'REINSTATE';
-  const ink = revoke ? colors.danger : colors.onMango;
+  const ink = colors.onMango;
   return (
     <Screen footer={<Button label="Xác nhận xử lý" variant={reinstate ? 'primary' : 'danger'} size={56} icon={words.icon} loading={submit.isPending} disabled={!ok} onPress={confirm} />}>
       <Stack.Screen options={{ title: `Giấy phép #${permitId}` }} />
       <Pass
-        accent={revoke ? colors.danger : colors.sticker}
+        accent={colors.sticker}
         head={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1, gap: 2 }}>
@@ -392,9 +392,8 @@ export function PermitActionScreen() {
           </View>
         }
       />
-      <Segments<PermitAction> value={action} onChange={setAction} options={[{ key: first, label: PERMIT_ACTIONS[first].label }, { key: 'REVOKE', label: 'Thu hồi' }]} />
       <StatusHeader
-        tone={revoke ? 'danger' : reinstate ? 'ok' : 'pending'}
+        tone={reinstate ? 'ok' : 'pending'}
         icon={words.icon}
         title={words.title}
         detail={words.detail}
@@ -412,13 +411,17 @@ export function PermitActionScreen() {
           <Chip key={p} label={p} icon={{ sf: 'plus', md: 'add' }} onPress={() => setReason((r) => (r.trim() ? `${r.trim()}. ${p}` : p).slice(0, 500))} />
         ))}
       </View>
-      {reinstate ? null : (
-        <Panel>
-          <Checkbox checked={threshold} onChange={setThreshold}>
-            <Text style={[text.footnote, { color: colors.ink }]}>Căn cứ ngưỡng tuân thủ phường đã cấu hình (số vi phạm / phạt quá hạn)</Text>
-          </Checkbox>
-        </Panel>
-      )}
+      <Panel>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Icon sf="xmark.octagon.fill" md="block" size={20} color={colors.danger} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text accessibilityRole="header" style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>Thu hồi giấy phép</Text>
+            <Text style={[text.footnote, { color: colors.muted }]}>
+              {`Thu hồi là thủ tục hai bước: thông báo dự kiến thu hồi, hộ kinh doanh giải trình, rồi người có thẩm quyền ra quyết định và quyết toán tiền thuê, tiền cọc. Thực hiện trên trang quản trị phường: Tiền phạt & khiếu nại → Thu hồi ô → Thông báo mới, giấy phép #${permitId}.`}
+            </Text>
+          </View>
+        </View>
+      </Panel>
     </Screen>
   );
 }
@@ -442,13 +445,14 @@ const positiveParam = (value: string | undefined) => {
  * report in the same transaction on the server. The officer still checks and decides every field.
  */
 export function RecordViolationScreen() {
-  const params = useLocalSearchParams<{ contractId?: string; slotId?: string; vendorId?: string; sourceReportId?: string }>();
+  const params = useLocalSearchParams<{ contractId?: string; slotId?: string; vendorId?: string; sourceReportId?: string; scanId?: string }>();
   const cache = useQueryClient();
   const sourceId = positiveParam(params.sourceReportId);
   const source = useQuery({ queryKey: wardReportKeys.detail(sourceId ?? 0), queryFn: () => wardReportsApi.get(sourceId!), enabled: Boolean(sourceId) });
   const report = source.data;
   const fixedVendor = params.vendorId ? Number(params.vendorId) : (report?.vendorId ?? undefined);
-  const picker = useFilePicker();
+  // The officer's own QR scan at the slot, carried from patrol: the basis of the record (Điều 58).
+  const scanId = positiveParam(params.scanId);
   const schedules = useQuery({ queryKey: ['ward', 'penalty-schedules', 'today'], queryFn: () => complianceApi.listPenaltySchedules() });
   // Searched on the server (ViolationTargetPicker); nothing is chosen for the officer, so a record
   // never lands on the first name of a list. A picked slot names its own contract and slot.
@@ -459,7 +463,9 @@ export function RecordViolationScreen() {
   // Untouched (null), the description is the report's own account; once typed in, the officer's.
   const [typedDescription, setDescription] = useState<string | null>(null);
   const description = typedDescription ?? (report ? violationDescriptionFromReport(report) : '');
-  const [photo, setPhoto] = useState<PickedFile | null>(null);
+  const [photo, setPhoto] = useState<EvidencePhoto | null>(null);
+  // Điều 59: without a scan, what the officer checked to establish the violation.
+  const [verificationNote, setVerificationNote] = useState('');
   const [containment, setContainment] = useState('');
   // Tang vật held at the scene (mục 9 of Mẫu 01); none is the usual case.
   const [exhibits, setExhibits] = useState<ExhibitDraft[]>([]);
@@ -479,7 +485,7 @@ export function RecordViolationScreen() {
 
   const submit = useMutation({
     mutationFn: async (held: ViolationExhibitInput[]) => {
-      const evidence = photo ? await complianceApi.uploadEvidence(photo) : undefined;
+      const evidence = photo ? await complianceApi.uploadEvidence(photo, photo.capture) : undefined;
       return complianceApi.recordViolation({
         contractId,
         slotId,
@@ -489,6 +495,8 @@ export function RecordViolationScreen() {
         // A new scene photo replaces the reporter's; otherwise the report's own photo is the evidence.
         evidenceUrl: evidence?.fileUrl ?? report?.evidenceUrl ?? undefined,
         sourceReportId: sourceId,
+        inspectionScanId: scanId,
+        verificationNote: !scanId && verificationNote.trim() ? verificationNote.trim() : undefined,
         witnessName: witness.name.trim() || undefined,
         witnessRole: witness.name.trim() ? witness.role : undefined,
         witnessOccupation: witness.occupation.trim() || undefined,
@@ -515,6 +523,8 @@ export function RecordViolationScreen() {
     if (!vendorId && !slotId && !picked) return showToast('Chọn hộ kinh doanh vi phạm.', 'error');
     if (!chosenType) return showToast('Chọn hành vi vi phạm.', 'error');
     if (!description.trim()) return showToast('Mô tả hành vi tại hiện trường.', 'error');
+    const basis = basisProblem({ sourceReportId: sourceId, scanId, verificationNote });
+    if (basis) return showToast(basis, 'error');
     const held = exhibitInputs(exhibits);
     if (typeof held === 'string') return showToast(held, 'error');
     submit.mutate(held);
@@ -550,6 +560,15 @@ export function RecordViolationScreen() {
         {report ? (
           <Banner tone="info" title={`Lập từ phản ánh #${report.reportId} của người dân`}>
             Đã điền sẵn người bán, ô, mô tả, ảnh và loại vi phạm gợi ý theo phản ánh; bạn kiểm tra và sửa nếu cần. Khi lưu, phản ánh được đóng là “Đã lập biên bản” trong cùng một lần lưu và người phản ánh nhận thông báo.
+          </Banner>
+        ) : null}
+        {scanId ? (
+          <Banner tone="success" title="Căn cứ: lượt quét mã QR tại ô">
+            {`Lượt quét #${scanId} của bạn (có vị trí GPS) được ghi vào biên bản làm căn cứ.`}
+          </Banner>
+        ) : report ? (
+          <Banner tone="warning" title="Phản ánh chỉ là nguồn tin" action={{ label: 'Quét mã QR tại ô', onPress: () => go(`/ward/patrol?sourceReportId=${report.reportId}`) }}>
+            Đến ô quét mã QR giấy phép rồi lập biên bản từ kết quả quét, hoặc ghi biên bản xác minh ở mục Hiện trường (Điều 59 Luật XLVPHC).
           </Banner>
         ) : null}
 
@@ -610,7 +629,7 @@ export function RecordViolationScreen() {
         ) : null}
         <Pressable
           onPress={async () => {
-            const f = await picker.pick('Ảnh hiện trường', false);
+            const f = await takeEvidencePhoto().catch(() => null);
             if (f) setPhoto(f);
           }}
           accessibilityRole="button"
@@ -634,6 +653,18 @@ export function RecordViolationScreen() {
             </>
           )}
         </Pressable>
+        <Text style={[text.caption, { color: colors.muted }]}>Chỉ chụp trực tiếp bằng camera; ảnh được ghi kèm thời điểm và vị trí GPS để làm chứng cứ.</Text>
+        {scanId ? null : (
+          <TextField
+            label={report ? 'Biên bản xác minh (nếu không quét mã tại ô)' : 'Biên bản xác minh'}
+            optional={!report}
+            value={verificationNote}
+            onChangeText={(v) => setVerificationNote(v.slice(0, VERIFICATION_NOTE.max))}
+            multiline
+            placeholder="Nêu từng nguồn đã đối chứng: hai phản ánh độc lập, lời thừa nhận của hộ, camera công cộng..."
+            hint={`Điều 59 Luật XLVPHC, khi vi phạm không được phát hiện trực tiếp. ${verificationNote.trim().length}/${VERIFICATION_NOTE.max} ký tự, tối thiểu ${VERIFICATION_NOTE.min}.`}
+          />
+        )}
         <TextField label="Biện pháp ngăn chặn" optional value={containment} onChangeText={setContainment} multiline placeholder="VD: Yêu cầu thu dọn ngay" />
 
         <Heading title="Tang vật tạm giữ" note="Nếu có. Ghi vào mục 9 của biên bản; quyết định xử phạt sẽ tịch thu hoặc trả lại." />
@@ -658,7 +689,6 @@ export function RecordViolationScreen() {
           {explanationRequired ? <Segments value={explanationMethod} onChange={setExplanationMethod} options={[{ key: 'WRITTEN', label: 'Bằng văn bản' }, { key: 'DIRECT', label: 'Trực tiếp' }]} /> : null}
         </Panel>
       </Screen>
-      {picker.sheet}
     </View>
   );
 }

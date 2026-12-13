@@ -53,6 +53,8 @@ export type VendorReportOutcome = {
   refundAmount: number | null;
   reviewedAt: string | null;
   reviewedByName: string | null;
+  /** NOT_CONFIRMED: the last day of the surprise follow-up check (yyyy-MM-dd). */
+  followUpDueOn?: string | null;
 };
 
 export type WardVendorReport = {
@@ -81,7 +83,10 @@ export type WardVendorReport = {
   violationId: number | null;
 };
 
-export type ResolveOutcome = 'DISMISSED' | 'MEDIATED';
+export type ResolveOutcome = 'DISMISSED' | 'MEDIATED' | 'NOT_CONFIRMED';
+
+/** The surprise check after a report the officer could not confirm: 1 to 30 days, 7 by default. */
+export const FOLLOW_UP_DAYS = { default: 7, max: 30 } as const;
 
 export type WardReportFilter = {
   status?: WardReportStatus;
@@ -111,7 +116,7 @@ export const wardReportsApi = {
   /** 409 when the report is no longer `expectedStatus` (another officer closed it first). */
   resolve: (
     reportId: number,
-    request: { expectedStatus: WardReportStatus; outcome: ResolveOutcome; note: string; refundAmount?: number },
+    request: { expectedStatus: WardReportStatus; outcome: ResolveOutcome; note: string; refundAmount?: number; followUpDays?: number },
   ) => apiPost<WardVendorReport>(`/ward/vendor-reports/${reportId}/resolve`, request),
 };
 

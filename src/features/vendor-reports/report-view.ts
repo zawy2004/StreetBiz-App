@@ -44,6 +44,7 @@ export function reportStatusLabel(report: { status: string; resolution?: ReportR
   if (report.status === 'PENDING') return report.isOverdue ? { label: 'Quá hạn xử lý', tone: 'danger' } : { label: 'Chờ phường xử lý', tone: 'pending' };
   if (report.status === 'DISMISSED') return { label: 'Đã bác', tone: 'neutral' };
   if (report.resolution === 'MEDIATED') return { label: 'Đã hòa giải', tone: 'ok' };
+  if (report.resolution === 'NOT_CONFIRMED') return { label: 'Chưa xác lập được vi phạm', tone: 'pending' };
   if (report.resolution === 'VIOLATION_RECORDED') return { label: 'Đã lập biên bản', tone: 'ok' };
   return { label: 'Đã xem xét', tone: 'ok' };
 }
@@ -149,18 +150,23 @@ export function violationDescriptionFromReport(report: {
   ).trim();
 }
 
-export type ResolveChoice = 'DISMISSED' | 'MEDIATED';
-export type ResolveErrors = { note?: string; refund?: string };
+export type ResolveChoice = 'DISMISSED' | 'MEDIATED' | 'NOT_CONFIRMED';
+export type ResolveErrors = { note?: string; refund?: string; days?: string };
 
 /**
  * Checks the officer's closing before it is sent (the server checks again): a reason for "Bác",
  * which the reporter will read; a note for "Đã hòa giải", with an optional whole-VND refund that
- * is never above what the buyer was charged.
+ * is never above what the buyer was charged; for "Chưa xác lập được vi phạm", what the officer saw
+ * on the spot and a follow-up check of 1 to 30 days.
  */
-export function resolveErrors(outcome: ResolveChoice, note: string, refundText: string, chargedAmount: number | null | undefined): ResolveErrors {
+export function resolveErrors(outcome: ResolveChoice, note: string, refundText: string, chargedAmount: number | null | undefined, daysText = '7'): ResolveErrors {
   const errors: ResolveErrors = {};
   const trimmed = note.trim();
-  if (!trimmed) errors.note = outcome === 'DISMISSED' ? 'Nhập lý do bác. Người phản ánh sẽ đọc lý do này.' : 'Nhập ghi chú hòa giải.';
+  if (!trimmed) errors.note = outcome === 'DISMISSED' ? 'Nhập lý do bác. Người phản ánh sẽ đọc lý do này.' : outcome === 'NOT_CONFIRMED' ? 'Ghi lại cán bộ đã thấy gì khi đến kiểm tra.' : 'Nhập ghi chú hòa giải.';
+  if (outcome === 'NOT_CONFIRMED') {
+    const days = /^\d+$/.test(daysText.trim()) ? Number(daysText.trim()) : NaN;
+    if (!(days >= 1 && days <= 30)) errors.days = 'Từ 1 đến 30 ngày.';
+  }
   else if (trimmed.length > NOTE_MAX) errors.note = `Tối đa ${NOTE_MAX} ký tự.`;
   if (outcome === 'MEDIATED' && refundText.trim()) {
     const refund = /^\d+$/.test(refundText.trim()) ? Number(refundText.trim()) : NaN;
