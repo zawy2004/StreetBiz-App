@@ -36,6 +36,28 @@ export async function detectPosition(): Promise<GeoPoint> {
 export type PositionFix = GeoPoint & { accuracyMeters: number };
 
 /**
+ * A fresh fix for evidence (the place a ward photo was taken), never a cached one: undefined when
+ * none comes within `timeoutMs` or location is off or refused. The accuracy is the device's own.
+ */
+export async function currentFix(timeoutMs = 8000): Promise<(GeoPoint & { accuracyMeters?: number }) | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await ensurePermission();
+    const fix = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), timeoutMs))),
+    ]);
+    if (!fix) return undefined;
+    const { latitude, longitude, accuracy } = fix.coords;
+    return accuracy != null ? { latitude, longitude, accuracyMeters: accuracy } : { latitude, longitude };
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Follows the buyer while they walk to the stall (ORD-01). Fresh fixes only: a cached one from
  * before they set off would judge the wrong place. Returns the unsubscribe function.
  */

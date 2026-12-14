@@ -23,6 +23,7 @@ import {
   type ViolationExhibit,
   type WardViolationDetail,
 } from '@/features/ward-administration/ward-api';
+import { wardReportsApi } from '@/features/vendor-reports/ward-reports-api';
 
 const params: { current: Record<string, string> } = { current: {} };
 jest.mock('expo-router', () => ({
@@ -193,7 +194,7 @@ describe('W11 PermitActionScreen: a suspension with a term', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận xử lý' }));
 
     await waitFor(() =>
-      expect(action).toHaveBeenCalledWith(128, 'SUSPEND', 'Tái phạm lần 2', false, 6),
+      expect(action).toHaveBeenCalledWith(128, 'SUSPEND', 'Tái phạm lần 2', 6),
     );
     expect(Alert.alert).toHaveBeenCalledWith(
       'Tạm đình chỉ giấy phép?',
@@ -202,7 +203,7 @@ describe('W11 PermitActionScreen: a suspension with a term', () => {
     );
   });
 
-  it('blocks a term past 24 months, and sends none on a revoke', async () => {
+  it('blocks a term past 24 months, and leaves revoking to the two-step procedure', async () => {
     params.current = { permitId: '128' };
     confirmAlerts();
     const action = jest.spyOn(complianceApi, 'permitAction').mockResolvedValue(true);
@@ -213,11 +214,15 @@ describe('W11 PermitActionScreen: a suspension with a term', () => {
     expect(screen.getByText('Thời hạn từ 1 đến 24 tháng.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Xác nhận xử lý' })).toBeDisabled();
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Thu hồi' }));
-    expect(screen.queryByLabelText('Hoặc nhập số tháng')).toBeNull();
+    // No one-tap revocation: notice, explanation and decision happen on the ward's web desk.
+    expect(screen.queryByRole('tab', { name: 'Thu hồi' })).toBeNull();
+    expect(screen.getByText(/Thu hồi là thủ tục hai bước/)).toBeTruthy();
+    expect(screen.queryByText(/ngưỡng tuân thủ/)).toBeNull();
+
+    await fireEvent.changeText(screen.getByLabelText('Hoặc nhập số tháng'), '');
     await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận xử lý' }));
     await waitFor(() =>
-      expect(action).toHaveBeenCalledWith(128, 'REVOKE', 'Tái phạm lần 2', false, undefined),
+      expect(action).toHaveBeenCalledWith(128, 'SUSPEND', 'Tái phạm lần 2', undefined),
     );
   });
 });
@@ -255,6 +260,67 @@ describe('W12 RecordViolationScreen: exhibits held at the scene', () => {
             },
           ],
         }),
+      ),
+    );
+  });
+});
+
+describe('W12 RecordViolationScreen: what the record rests on (Điều 58, 59)', () => {
+  const report = {
+    reportId: 31,
+    reportType: 'ENCROACHMENT',
+    reason: 'Quầy bày ra lòng đường',
+    createdAt: '2026-12-12T01:00:00Z',
+    priceEvidence: null,
+    status: 'PENDING',
+    vendorId: 11,
+    vendorName: 'Bánh mì Cô Lan',
+    slotId: 4,
+    evidenceUrl: null,
+    suggestedViolationType: 'UNAUTHORIZED_BUSINESS_USE',
+    violationId: null,
+  };
+  const NOTE = 'Đối chiếu hai phản ánh độc lập #31 và #33, hộ kinh doanh thừa nhận qua điện thoại.';
+
+  it('rests a record on the scan carried from patrol, asking no verification', async () => {
+    params.current = { vendorId: '11', slotId: '4', contractId: '9', scanId: '77' };
+    jest.spyOn(complianceApi, 'listPenaltySchedules').mockResolvedValue(SCHEDULES);
+    const record = jest.spyOn(complianceApi, 'recordViolation').mockResolvedValue(violation());
+    await show(<RecordViolationScreen />);
+
+    expect(await screen.findByText('Căn cứ: lượt quét mã QR tại ô')).toBeTruthy();
+    expect(screen.queryByLabelText(/Biên bản xác minh/)).toBeNull();
+    await fireEvent.press(await screen.findByRole('radio', { name: /Sử dụng trái phép vỉa hè/ }));
+    await fireEvent.changeText(screen.getByLabelText('Mô tả hành vi tại hiện trường'), 'Lấn vạch 0,5 m');
+    await fireEvent.press(screen.getByRole('button', { name: 'Lập biên bản (bước 1)' }));
+    await waitFor(() =>
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ vendorId: 11, inspectionScanId: 77, verificationNote: undefined }),
+      ),
+    );
+  });
+
+  it('treats a citizen report as a lead: no record without a scan or a written verification', async () => {
+    params.current = { sourceReportId: '31' };
+    jest.spyOn(wardReportsApi, 'get').mockResolvedValue(report as never);
+    jest.spyOn(complianceApi, 'listPenaltySchedules').mockResolvedValue(SCHEDULES);
+    const record = jest.spyOn(complianceApi, 'recordViolation').mockResolvedValue(violation());
+    await show(<RecordViolationScreen />);
+
+    expect(await screen.findByText('Phản ánh chỉ là nguồn tin')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Lập biên bản (bước 1)' }));
+    expect(record).not.toHaveBeenCalled();
+
+    const note = screen.getByLabelText(/Biên bản xác minh/);
+    await fireEvent.changeText(note, 'Quá ngắn');
+    await fireEvent.press(screen.getByRole('button', { name: 'Lập biên bản (bước 1)' }));
+    expect(record).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(note, NOTE);
+    await fireEvent.press(screen.getByRole('button', { name: 'Lập biên bản (bước 1)' }));
+    await waitFor(() =>
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceReportId: 31, verificationNote: NOTE, inspectionScanId: undefined }),
       ),
     );
   });

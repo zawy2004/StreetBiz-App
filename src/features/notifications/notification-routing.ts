@@ -36,6 +36,9 @@ import type { NotificationItem } from './notifications-api';
  *                                                            report itself is the ward's, so it opens the
  *                                                            stall's price board and history
  *   VENDOR_REPORT_RESOLVED    VendorReport                   the ward closed a report about the stall
+ *   SANCTION_COMPLAINT        SanctionComplaint              complaint accepted, refused, suspended, resolved
+ *   PENALTY_REFUND            PenaltyRefund                  a fine to be refunded: account asked, Treasury paid
+ *   PERMIT_REVOCATION         PermitRevocation               revocation noticed, decided, withdrawn, rent refunded
  * CUSTOMER
  *   ORDER                     ORDER / OrderArrivalAck        payment, accepted, ready, completed, cancelled
  *   ORDER_COMPLAINT           Complaint                      complaint resolved
@@ -152,6 +155,12 @@ export function notificationTarget(item: NotificationItem, role: RoleCode | unde
       return '/vendor/home/store/food-safety';
     case 'ReportedContent':
       return '/vendor/home/store/menu';
+    case 'SanctionComplaint':
+      return id ? `/vendor/finance/complaints/${id}` : '/vendor/finance/complaints';
+    case 'PenaltyRefund':
+      return '/vendor/finance/complaints';
+    case 'PermitRevocation':
+      return '/vendor/slots/revocations';
     default:
       if (item.type === 'ORDER') return '/vendor/orders';
       if (item.type.startsWith('FEE')) return '/vendor/finance';
@@ -200,7 +209,7 @@ export const NOTIFICATION_GROUPS: { key: NotificationGroup; label: string }[] = 
 
 export function notificationGroup(type: string): NotificationGroup {
   if (type.startsWith('ORDER')) return 'orders';
-  if (/^(VIOLATION|PENALTY|VENDOR_REPORT|CONTENT)/.test(type)) return 'violations';
+  if (/^(VIOLATION|PENALTY|VENDOR_REPORT|CONTENT|SANCTION_COMPLAINT)/.test(type)) return 'violations';
   if (/^(FEE|INVOICE|TAX|PAYMENT|SLOT_PRICE|ZONE_PRICE|ZONE_FEES)/.test(type)) return 'money';
   if (/^(ENROLLMENT|PERMIT|CONTRACT|RENEWAL|WARD_REVIEW|SLOT|ZONE|FOOD_SAFETY)/.test(type)) return 'files';
   return 'other';

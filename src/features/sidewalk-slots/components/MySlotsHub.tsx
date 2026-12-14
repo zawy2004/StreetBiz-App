@@ -68,6 +68,17 @@ export function MySlotsHub({ data, onStart }: { data: ReturnType<typeof useMySlo
       href: '/vendor/slots/transfers',
     },
     {
+      key: 'revocations',
+      icon: { sf: 'exclamationmark.shield.fill', md: 'gpp_maybe' },
+      wash: colors.dangerTint,
+      ink: colors.danger,
+      title: 'Thông báo thu hồi ô',
+      subtitle: 'Thông báo, giải trình và quyết định thu hồi',
+      attention: false,
+      extra: null,
+      href: '/vendor/slots/revocations',
+    },
+    {
       key: 'proposal',
       icon: { sf: 'mappin.and.ellipse', md: 'add_location_alt' },
       wash: colors.mangoTint,

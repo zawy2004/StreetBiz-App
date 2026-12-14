@@ -3,6 +3,7 @@ import type { SlotSurvey } from '@/core/api/side-api';
 import { downloadToCache } from '@/core/api/client';
 import { apiGet, apiGetBlob, apiPost, apiPut, apiUpload } from '@/core/api';
 import type { PlacementIssue } from './ward-config-api';
+import { captureFields, type EvidenceCapture } from './evidence-photo';
 
 // Business-registration review ("registrations") is NOT a CaseKind: it goes through
 // WardComplianceController's dedicated /ward/enrollments endpoints below (complianceApi),
@@ -281,6 +282,8 @@ export type InspectPermitResult = {
   isOwnWard?: boolean;
   /** Size, neighbours and fixed marks of the slot; own ward only. */
   survey?: SlotSurvey | null;
+  /** This scan, logged with the officer's GPS: a record raised from it rests on it (Điều 58). */
+  scanId?: number | null;
 };
 
 export type PenaltyScheduleItem = {
@@ -699,18 +702,18 @@ export const complianceApi = {
       longitude,
       inspectionPhotoUrl,
     }),
+  /** Suspends or reinstates a permit. Revoking is not an action here: it is the two-step
+   * procedure (notice, explanation, decision) of /ward/revocations. */
   permitAction: (
     permitId: number,
-    action: 'SUSPEND' | 'REINSTATE' | 'REVOKE',
+    action: 'SUSPEND' | 'REINSTATE',
     reason: string,
-    basedOnComplianceThreshold = false,
     /** SUSPEND only: 1-24 months; the server lifts the suspension the day after. Omitted = until reinstated. */
     suspensionMonths?: number,
   ) =>
     apiPost<boolean>(`/ward/permits/${permitId}/action`, {
       action,
       reason,
-      basedOnComplianceThreshold,
       suspensionMonths: action === 'SUSPEND' ? suspensionMonths : undefined,
     }),
 
@@ -741,6 +744,12 @@ export const complianceApi = {
      * about the same vendor or slot; the report then closes (VIOLATION_RECORDED) in the same
      * transaction. One record per report. */
     sourceReportId?: number;
+    /** When the violation happened (UTC ISO), if not when the record is made; the limitation runs from it. */
+    occurredAt?: string;
+    /** The officer's QR scan at the slot this record rests on (made after the report, within 12 hours). */
+    inspectionScanId?: number;
+    /** Điều 59: the written verification, 30-2000 characters, when the officer did not see it happen. */
+    verificationNote?: string;
     /** Exhibits held at the scene (at most 20); listed in item 9 of the record. */
     exhibits?: ViolationExhibitInput[];
   }) => apiPost<WardViolationDetail>('/ward/violations', request),
@@ -848,9 +857,11 @@ export const complianceApi = {
   geofenceDrift: () => apiGet<GeofenceDriftReport>('/ward/insights/geofence-drift'),
 
   /** Shared with REG-02; UploadsController also authorizes WARD_AUTHORITY for WARD-11/12 evidence. */
-  uploadEvidence: (file: PickedFile): Promise<{ fileUrl: string }> => {
+  uploadEvidence: (file: PickedFile, capture?: EvidenceCapture): Promise<{ fileUrl: string }> => {
     const form = new FormData();
     appendFile(form, file);
+    // The camera shot and where it was taken; without it the server files it as a web upload.
+    for (const [name, value] of capture ? captureFields(capture) : []) form.append(name, value);
     return apiUpload<{ fileUrl: string }>('/uploads/evidence', form);
   },
 };
