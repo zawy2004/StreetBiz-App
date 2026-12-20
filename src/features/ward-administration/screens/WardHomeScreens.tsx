@@ -659,6 +659,11 @@ export function WardMoreScreen() {
         <ListRow title="Báo cáo thu" subtitle="Theo kỳ, đúng hạn, theo tuyến" icon={{ sf: 'chart.bar.fill', md: 'bar_chart' }} onPress={() => go('/ward/more/reports')} />
         <ListRow title="Hộ còn nợ phí" subtitle="Nhắc nợ trong ứng dụng" icon={{ sf: 'person.crop.circle.badge.exclamationmark', md: 'person_alert' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/debtors')} />
       </ListGroup>
+      <ListGroup title="Xử phạt & khiếu nại">
+        <ListRow title="Đơn khiếu nại" subtitle="Thụ lý, đối thoại, quyết định giải quyết" icon={{ sf: 'text.bubble.fill', md: 'forum' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/ward/more/complaints')} />
+        <ListRow title="Thu hồi ô" subtitle="Thông báo dự kiến, giải trình, quyết định" icon={{ sf: 'xmark.octagon.fill', md: 'block' }} tint={colors.danger} tileColor={colors.dangerTint} onPress={() => go('/ward/more/revocations')} />
+        <ListRow title="Hoàn tiền phạt" subtitle="Lệnh hoàn trả, chứng từ Kho bạc" icon={{ sf: 'arrow.uturn.backward.circle.fill', md: 'currency_exchange' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/penalty-refunds')} />
+      </ListGroup>
       <ListGroup title="Cấu hình phường">
         <ListRow title="Biểu giá thuê theo tuyến" subtitle="Giá, phí, hình thức thuê" icon={{ sf: 'tag.fill', md: 'sell' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/ward/more/pricing')} />
         <ListRow title="Khung mức phạt" subtitle="Theo NĐ 168/2024, có hiệu lực theo ngày" icon={{ sf: 'list.bullet.rectangle.fill', md: 'rule' }} tint={colors.danger} tileColor={colors.dangerTint} onPress={() => go('/ward/more/penalties')} />
