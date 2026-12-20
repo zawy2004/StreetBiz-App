@@ -29,6 +29,7 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { daypart, Plate, RoundButton, Section, Signboard, type Daypart, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVnd } from '@/utils/format';
 import { useWardDashboard } from '../useWardReports';
+import { registrationSubtitle } from '../registration-workflow';
 import { complianceApi, workingDaysLabel, workingDaysTone, type WardRenewalItem } from '../ward-api';
 
 const go = (href: string) => router.push(href as Href);
@@ -338,7 +339,7 @@ export function WardInboxScreen() {
         key: `REG-${r.id}`,
         category: 'REG',
         title: r.displayName || r.ownerName || `Hồ sơ #${r.id}`,
-        subtitle: `Đăng ký điểm bán, ${r.vendorType === 'FIXED_STOREFRONT' ? 'cửa hàng cố định' : 'hàng rong lưu động'}`,
+        subtitle: registrationSubtitle(r.vendorType, r.status),
         priority: r.fastTrack,
         status: r.status,
         risk: q?.score ?? 0,

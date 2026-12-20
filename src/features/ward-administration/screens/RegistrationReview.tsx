@@ -12,7 +12,7 @@ import { ErrorState } from '@/components/feedback/States';
 import { showToast } from '@/components/feedback/Toast';
 import { Screen } from '@/components/layout/Screen';
 import { GoongMap } from '@/components/map/GoongMap';
-import { ActionMenu, MoreButton } from '@/components/native/ActionMenu';
+import { MoreButton } from '@/components/native/ActionMenu';
 import { SegmentedControl } from '@/components/native/SegmentedControl';
 import { StatusHeader } from '@/components/native/StatusHeader';
 import { AiTag } from '@/components/status/AiTag';
@@ -25,6 +25,8 @@ import { formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/for
 import { AiSuggestionCard } from '../components/ReviewParts';
 import { useRegistrationIntegrity, type IntegrityFlag, type RegistrationIntegrity } from '../ward-integrity-api';
 import { KYC_CHECK_TITLE, kycCheckFigures } from '../kyc-checks';
+import { RegistrationWorkflowPanel } from '../components/RegistrationWorkflowPanel';
+import { reviewActions } from '../registration-workflow';
 import { complianceApi, evidenceLabels, workingDaysLabel, workingDaysTone, type WardEnrollmentDetail } from '../ward-api';
 
 /** Statuses an officer can still decide on (same set as the web desk). */
@@ -64,6 +66,7 @@ export function RegistrationReviewScreen() {
     enabled: Boolean(id),
   });
   const integrity = useRegistrationIntegrity(id);
+  const cache = useQueryClient();
   const [section, setSection] = useState<Section>('profile');
   const [ocr, setOcr] = useState<Ai>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -87,6 +90,7 @@ export function RegistrationReviewScreen() {
 
   const d = detail.data;
   const open = OPEN_REGISTRATION.includes(d.status);
+  const actions = reviewActions(d);
   const ai = ocr ?? d.aiCheck;
   const flags = integrity.data?.flags ?? [];
   const kycWarnings = d.kycChecks.filter((k) => k.isMatch === false || Boolean(k.warnings)).length;
@@ -116,57 +120,15 @@ export function RegistrationReviewScreen() {
       gap={20}
       scrollRef={scroll}
       footer={
-        open ? (
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <ActionMenu
-              title="Quyết định khác"
-              accessibilityLabel="Quyết định khác: yêu cầu bổ sung hoặc từ chối"
-              items={[
-                {
-                  id: 'more',
-                  title: 'Yêu cầu bổ sung giấy tờ',
-                  icon: { sf: 'doc.badge.plus', md: 'note_add' },
-                  onPress: () => router.push(decisionHref(d.id, 'MORE_INFO')),
-                },
-                {
-                  id: 'reject',
-                  title: 'Từ chối hồ sơ',
-                  icon: { sf: 'xmark.octagon', md: 'block' },
-                  destructive: true,
-                  onPress: () => router.push(decisionHref(d.id, 'REJECT')),
-                },
-              ]}
-            >
-              <View
-                style={{
-                  minHeight: 56,
-                  paddingHorizontal: 18,
-                  borderRadius: radius.full,
-                  borderCurve: 'continuous',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  backgroundColor: colors.signTint,
-                }}
-              >
-                <Text style={{ fontFamily: fonts.heavy, fontSize: 16, color: colors.sign }}>Khác</Text>
-                <Icon sf="chevron.up" md="expand_less" size={14} color={colors.sign} />
-              </View>
-            </ActionMenu>
-            {d.identityVerified ? (
-              <Button label="Duyệt điểm bán" variant="sign" size={56} icon={{ sf: 'checkmark.seal.fill', md: 'verified' }} onPress={() => router.push(decisionHref(d.id, 'APPROVE'))} style={{ flex: 1 }} />
-            ) : (
-              <Button
-                label="Đối chiếu CCCD"
-                variant="sign"
-                size={56}
-                icon={{ sf: 'person.text.rectangle', md: 'badge' }}
-                onPress={() => router.push(decisionHref(d.id, 'IDENTITY'))}
-                accessibilityHint="Bước bắt buộc trước khi duyệt"
-                style={{ flex: 1 }}
-              />
-            )}
-          </View>
+        actions.identityCheck ? (
+          <Button
+            label="Đối chiếu CCCD"
+            variant="sign"
+            size={56}
+            icon={{ sf: 'person.text.rectangle', md: 'badge' }}
+            onPress={() => router.push(decisionHref(d.id, 'IDENTITY'))}
+            accessibilityHint="Bước bắt buộc trước khi duyệt"
+          />
         ) : undefined
       }
     >
@@ -215,6 +177,17 @@ export function RegistrationReviewScreen() {
       <Applicant d={d} onDocs={() => show('docs')} />
       <Verdict d={d} open={open} />
       <Reception d={d} />
+      {actions.panel ? (
+        <RegistrationWorkflowPanel
+          id={d.id}
+          entryRoute={d.entryRoute}
+          declaredCode={d.householdBusinessCode}
+          onChanged={() => {
+            void cache.invalidateQueries({ queryKey: enrollmentKey(d.id) });
+            void cache.invalidateQueries({ queryKey: ['ward', 'inbox'] });
+          }}
+        />
+      ) : null}
       {flags[0] ? (
         <StatusHeader
           tone={integrity.data?.level === 'HIGH' ? 'danger' : 'pending'}
@@ -726,48 +699,18 @@ function IntegrityPanel({ data }: { data: RegistrationIntegrity | undefined }) {
  * Bước 4: the desk receives a filing (SUBMITTED -> RECEIVED), which gives it its receipt number
  * and its due day in working days; afterwards the receipt and the days left are shown here.
  */
+/** The receipt number and due day once received; receiving itself is the casework panel's first step. */
 function Reception({ d }: { d: WardEnrollmentDetail }) {
-  const cache = useQueryClient();
-  const [busy, setBusy] = useState(false);
   const p = d.procedure;
-  if (!p) return null;
-  const awaiting = d.status === 'SUBMITTED' && !p.receivedAt;
   const withWard = ['SUBMITTED', 'RECEIVED', 'UNDER_REVIEW', 'PENDING_APPROVAL', 'AWAITING_TAX_CODE'].includes(d.status);
-  if (!awaiting && !(withWard && p.receiptNumber)) return null;
-
-  const receive = async () => {
-    setBusy(true);
-    try {
-      const next = await complianceApi.receiveEnrollment(d.id);
-      cache.setQueryData(enrollmentKey(d.id), next);
-      void cache.invalidateQueries({ queryKey: ['ward', 'inbox'] });
-      showToast(`Đã tiếp nhận hồ sơ, số biên nhận ${next.procedure?.receiptNumber ?? ''}`, 'success');
-    } catch (e) {
-      showToast(errorMessage(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  if (!p || !withWard || !p.receiptNumber) return null;
   return (
-    <View style={{ gap: 10, padding: 16, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
-      <Text style={{ fontFamily: fonts.heavy, fontSize: 16, color: colors.ink }}>Tiếp nhận hồ sơ</Text>
-      {awaiting ? (
-        <>
-          <Text style={[text.footnote, { color: colors.muted }]}>
-            Hồ sơ đã nộp{p.submittedAt ? ` ${formatVietnamDateTime(p.submittedAt)}` : ''}, chưa tiếp nhận. Tiếp nhận để cấp số biên nhận và tính hạn xử lý.
-          </Text>
-          <Button label="Tiếp nhận hồ sơ" icon={{ sf: 'tray.and.arrow.down', md: 'move_to_inbox' }} loading={busy} disabled={busy} onPress={() => void receive()} />
-        </>
-      ) : (
-        <View style={{ gap: 6 }}>
-          <Text style={[text.footnote, tabular, { color: colors.ink }]}>Số biên nhận {p.receiptNumber}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            {p.resultDueOn ? <Text style={[text.footnote, tabular, { color: colors.muted }]}>Hẹn trả kết quả {formatVietnamDate(p.resultDueOn)}</Text> : null}
-            {p.workingDaysLeft != null ? <StatusPill label={workingDaysLabel(p.workingDaysLeft)} tone={workingDaysTone(p.workingDaysLeft)} /> : null}
-          </View>
-        </View>
-      )}
+    <View style={{ gap: 6, padding: 16, borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: colors.card, boxShadow: shadow.card }}>
+      <Text style={[text.footnote, tabular, { color: colors.ink }]}>Số biên nhận {p.receiptNumber}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        {p.resultDueOn ? <Text style={[text.footnote, tabular, { color: colors.muted }]}>Hẹn trả kết quả {formatVietnamDate(p.resultDueOn)}</Text> : null}
+        {p.workingDaysLeft != null ? <StatusPill label={workingDaysLabel(p.workingDaysLeft)} tone={workingDaysTone(p.workingDaysLeft)} /> : null}
+      </View>
     </View>
   );
 }
