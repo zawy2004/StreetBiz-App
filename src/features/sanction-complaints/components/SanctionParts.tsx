@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 
 import { KeyValueList, type KeyValue } from '@/components/common/Blocks';
 import { Button } from '@/components/common/Button';
+import { Chip } from '@/components/common/Chip';
 import { Icon } from '@/components/common/Icon';
 import { shareProtectedFile } from '@/components/common/ProtectedFile';
 import { colors, fonts, radius, shadow, text } from '@/theme';
@@ -71,9 +72,9 @@ export function DocumentButton({ label, path, fileName }: { label: string; path:
 }
 
 /** The money of a revocation, as frozen in the decision or as it would be if decided today. */
-export function SettlementCard({ settlement: s }: { settlement: RevocationSettlement }) {
+export function SettlementCard({ settlement: s, title = 'Tiền thuê và tiền đặt cọc' }: { settlement: RevocationSettlement; title?: string }) {
   return (
-    <Panel title="Tiền thuê và tiền đặt cọc">
+    <Panel title={title}>
       <Text style={[text.footnote, { color: colors.muted }]}>
         {s.frozen ? 'Đã chốt theo quyết định thu hồi.' : 'Tính như thể quyết định hôm nay; con số chốt khi có quyết định.'}
       </Text>
@@ -93,5 +94,44 @@ export function SettlementCard({ settlement: s }: { settlement: RevocationSettle
         <Text key={n} style={[text.caption, { color: colors.ink }]}>{`• ${n}`}</Text>
       ))}
     </Panel>
+  );
+}
+
+export const counter = (value: string, max: number) => `${value.trim().length}/${max} ký tự`;
+
+/** A form for one step: its fields, then the confirming button. */
+export function StepForm({
+  title,
+  confirmLabel,
+  danger,
+  disabled,
+  pending,
+  onConfirm,
+  children,
+}: {
+  title: string;
+  confirmLabel: string;
+  danger?: boolean;
+  disabled: boolean;
+  pending: boolean;
+  onConfirm: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Panel title={title}>
+      {children}
+      <Button label={confirmLabel} variant={danger ? 'danger' : 'sign'} loading={pending} disabled={disabled || pending} onPress={onConfirm} />
+    </Panel>
+  );
+}
+
+/** Choices shown as chips, one selected (role radio). */
+export function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {options.map((o) => (
+        <Chip key={o.value} label={o.label} accessibilityRole="radio" selected={value === o.value} onPress={() => onChange(o.value)} />
+      ))}
+    </View>
   );
 }

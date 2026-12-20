@@ -417,10 +417,15 @@ export function PermitActionScreen() {
           <View style={{ flex: 1, gap: 4 }}>
             <Text accessibilityRole="header" style={{ fontFamily: fonts.bold, fontSize: 15, color: colors.ink }}>Thu hồi giấy phép</Text>
             <Text style={[text.footnote, { color: colors.muted }]}>
-              {`Thu hồi là thủ tục hai bước: thông báo dự kiến thu hồi, hộ kinh doanh giải trình, rồi người có thẩm quyền ra quyết định và quyết toán tiền thuê, tiền cọc. Thực hiện trên trang quản trị phường: Tiền phạt & khiếu nại → Thu hồi ô → Thông báo mới, giấy phép #${permitId}.`}
+              Thu hồi là thủ tục hai bước: thông báo dự kiến thu hồi, hộ kinh doanh giải trình, rồi người có thẩm quyền ra quyết định và quyết toán tiền thuê, tiền cọc.
             </Text>
           </View>
         </View>
+        <Button
+          label="Thu hồi ô"
+          variant="secondary"
+          onPress={() => router.push(`/ward/more/revocations/new?permitId=${permitId}` as Href)}
+        />
       </Panel>
     </Screen>
   );

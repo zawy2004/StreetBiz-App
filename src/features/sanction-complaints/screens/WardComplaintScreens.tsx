@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { KeyValueList } from '@/components/common/Blocks';
@@ -18,7 +18,7 @@ import { StatusPill } from '@/components/status/StatusPill';
 import { errorMessage } from '@/core/api';
 import { colors, fonts, text } from '@/theme';
 import { formatVnd } from '@/utils/format';
-import { DocumentButton, NextStep, Panel, facts } from '../components/SanctionParts';
+import { Choice, DocumentButton, NextStep, Panel, StepForm, counter, facts } from '../components/SanctionParts';
 import {
   SANCTION_LIMITS,
   wardComplaintDocumentPath,
@@ -47,45 +47,6 @@ export const parseAmount = (value: string): number | null => {
   const digits = value.replace(/\D/g, '');
   return digits ? Number(digits) : null;
 };
-
-const counter = (value: string, max: number) => `${value.trim().length}/${max} ký tự`;
-
-/** A form for one step: its fields, then the confirming button. */
-function StepForm({
-  title,
-  confirmLabel,
-  danger,
-  disabled,
-  pending,
-  onConfirm,
-  children,
-}: {
-  title: string;
-  confirmLabel: string;
-  danger?: boolean;
-  disabled: boolean;
-  pending: boolean;
-  onConfirm: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Panel title={title}>
-      {children}
-      <Button label={confirmLabel} variant={danger ? 'danger' : 'sign'} loading={pending} disabled={disabled || pending} onPress={onConfirm} />
-    </Panel>
-  );
-}
-
-/** Choices shown as chips, one selected (role radio). */
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {options.map((o) => (
-        <Chip key={o.value} label={o.label} accessibilityRole="radio" selected={value === o.value} onPress={() => onChange(o.value)} />
-      ))}
-    </View>
-  );
-}
 
 const STATUS_FILTERS: { key: ComplaintStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'Tất cả' },
