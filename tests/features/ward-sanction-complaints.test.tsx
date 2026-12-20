@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
+import { ApiError } from '@/core/api';
+
 import { wardSanctionApi, type Complaint } from '@/features/sanction-complaints/sanction-api';
 import { WardComplaintDetailScreen, WardComplaintsScreen } from '@/features/sanction-complaints/screens/WardComplaintScreens';
 import { wardApi } from '@/features/ward-administration/ward-api';
@@ -141,5 +143,14 @@ describe('ward complaints against sanction decisions', () => {
         amendedAmount: 150_000,
       }),
     );
+  });
+
+  it('reloads the complaint when another officer acted first', async () => {
+    authority('Chủ tịch UBND phường');
+    const load = jest.spyOn(wardSanctionApi, 'complaint').mockResolvedValue(complaint());
+    jest.spyOn(wardSanctionApi, 'decideAcceptance').mockRejectedValue(new ApiError('conflict', 409, 'Hồ sơ đã được cán bộ khác xử lý.'));
+    await show(<WardComplaintDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thụ lý' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   });
 });

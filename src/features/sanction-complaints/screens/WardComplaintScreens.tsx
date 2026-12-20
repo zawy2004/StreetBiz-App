@@ -213,13 +213,16 @@ function useComplaintStep(complaintId: number, run: () => Promise<SanctionAction
     onSuccess: (result) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showToast(result.message);
+      after?.();
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+    // Refetch after an error too: a 409 means another officer already moved the file on.
+    onSettled: () => {
       void cache.invalidateQueries({ queryKey: wardSanctionKeys.complaint(complaintId) });
       void cache.invalidateQueries({ queryKey: ['ward', 'sanction-complaints'] });
       void cache.invalidateQueries({ queryKey: ['ward', 'penalty-refunds'] });
       void cache.invalidateQueries({ queryKey: ['ward', 'revocations'] });
-      after?.();
     },
-    onError: (e) => showToast(errorMessage(e), 'error'),
   });
 }
 

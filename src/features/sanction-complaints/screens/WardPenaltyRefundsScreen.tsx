@@ -160,10 +160,13 @@ function useRefundStep(run: () => Promise<{ message: string }>) {
     onSuccess: (result) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showToast(result.message);
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+    // Refetch after an error too: a 409 means another officer already moved the file on.
+    onSettled: () => {
       void cache.invalidateQueries({ queryKey: ['ward', 'penalty-refunds'] });
       void cache.invalidateQueries({ queryKey: ['ward', 'sanction-complaint'] });
     },
-    onError: (e) => showToast(errorMessage(e), 'error'),
   });
 }
 

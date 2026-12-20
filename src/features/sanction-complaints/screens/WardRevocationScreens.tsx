@@ -319,10 +319,13 @@ function useRevocationStep(revocationId: number, run: () => Promise<{ message: s
     onSuccess: (result) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showToast(result.message);
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+    // Refetch after an error too: a 409 means another officer already moved the file on.
+    onSettled: () => {
       void cache.invalidateQueries({ queryKey: wardSanctionKeys.revocation(revocationId) });
       void cache.invalidateQueries({ queryKey: ['ward', 'revocations'] });
     },
-    onError: (e) => showToast(errorMessage(e), 'error'),
   });
 }
 

@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import { ApiError } from '@/core/api';
+
 import { wardSanctionApi, type PenaltyRefund } from '@/features/sanction-complaints/sanction-api';
 import { WardPenaltyRefundsScreen } from '@/features/sanction-complaints/screens/WardPenaltyRefundsScreen';
 import { wardApi } from '@/features/ward-administration/ward-api';
@@ -90,5 +92,14 @@ describe('ward penalty refunds through the State Treasury', () => {
     expect(await screen.findByText('Không có khoản nào')).toBeTruthy();
     await fireEvent.press(screen.getByRole('radio', { name: 'Chờ hộ kinh doanh (1)' }));
     expect(await screen.findByText(/Bún Dì Sáu/)).toBeTruthy();
+  });
+
+  it('reloads the refunds when another officer acted first', async () => {
+    const load = jest.spyOn(wardSanctionApi, 'refunds').mockResolvedValue([refund()]);
+    jest.spyOn(wardSanctionApi, 'recordOrder').mockRejectedValue(new ApiError('conflict', 409, 'Hồ sơ đã được cán bộ khác xử lý.'));
+    await show();
+    await fireEvent.changeText(await screen.findByLabelText('Số Lệnh hoàn trả khoản thu NSNN *'), '12/LHT');
+    await fireEvent.press(screen.getByRole('button', { name: 'Ghi nhận lệnh hoàn trả' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   });
 });

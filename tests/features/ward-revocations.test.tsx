@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { Alert } from 'react-native';
 
+import { ApiError } from '@/core/api';
+
 import { wardSanctionApi, type Revocation, type RevocationSettlement } from '@/features/sanction-complaints/sanction-api';
 import {
   WardRevocationDetailScreen,
@@ -163,5 +165,17 @@ describe('ward slot revocation in two steps', () => {
     await fireEvent.changeText(await screen.findByLabelText('Mã giao dịch / số chứng từ chuyển khoản *'), 'FT2612180001');
     await fireEvent.press(screen.getByRole('button', { name: 'Ghi nhận đã hoàn' }));
     await waitFor(() => expect(refund).toHaveBeenCalledWith(3, 'FT2612180001'));
+  });
+
+  it('reloads the revocation when another officer acted first', async () => {
+    mockParams = { id: '3' };
+    const load = jest.spyOn(wardSanctionApi, 'revocation').mockResolvedValue(
+      revocation({ status: 'DECIDED', decisionNumber: '09/QĐ-THO', decidedAt: '2026-12-18T02:00:00Z', settlement: { ...settlement, rentRefund: 120_000, frozen: true } }),
+    );
+    jest.spyOn(wardSanctionApi, 'recordRentRefund').mockRejectedValue(new ApiError('conflict', 409, 'Hồ sơ đã được cán bộ khác xử lý.'));
+    await show(<WardRevocationDetailScreen />);
+    await fireEvent.changeText(await screen.findByLabelText('Mã giao dịch / số chứng từ chuyển khoản *'), 'FT2612180001');
+    await fireEvent.press(screen.getByRole('button', { name: 'Ghi nhận đã hoàn' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   });
 });
