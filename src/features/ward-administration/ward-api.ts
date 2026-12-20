@@ -218,6 +218,10 @@ export type WardEnrollmentDetail = WardEnrollmentItem & {
   assistedByAi?: boolean;
   kycChecks: WardKycCheck[];
   procedure?: WardEnrollmentProcedure | null;
+  /** How the household came in (e.g. EXISTING_CERTIFICATE) and the code it declared; the casework
+   * decision confirms that code against the original certificate. */
+  entryRoute?: string | null;
+  householdBusinessCode?: string | null;
 };
 
 export type WardRentalApplicationItem = {

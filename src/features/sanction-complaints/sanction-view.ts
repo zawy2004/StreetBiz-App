@@ -1,6 +1,6 @@
 import type { StatusTone } from '@/theme';
 import { formatVietnamDate, formatVietnamDateTime } from '@/utils/format';
-import type { ComplaintDecision, ComplaintStatus, RefundStatus, RequestedOutcome, RevocationStatus } from './sanction-api';
+import type { ComplaintDecision, ComplaintStatus, RefundStatus, RequestedOutcome, RevocationKind, RevocationStatus } from './sanction-api';
 
 type Label = { label: string; tone: StatusTone };
 
@@ -27,6 +27,12 @@ export const REVOCATION_STATUS: Record<RevocationStatus, Label> = {
   DECIDED: { label: 'Đã quyết định thu hồi', tone: 'danger' },
   WITHDRAWN: { label: 'Đã rút thông báo', tone: 'neutral' },
   ANNULLED: { label: 'Quyết định đã bị huỷ', tone: 'ok' },
+};
+
+export const REVOCATION_KIND_LABEL: Record<RevocationKind, string> = {
+  VIOLATION: 'Do vi phạm điều kiện sử dụng ô',
+  PUBLIC_INTEREST: 'Vì lợi ích công cộng (chỉnh trang, thi công, sự kiện...)',
+  FORCE_MAJEURE: 'Do sự kiện bất khả kháng',
 };
 
 export const REQUESTED_OUTCOME_LABEL: Record<RequestedOutcome, string> = {

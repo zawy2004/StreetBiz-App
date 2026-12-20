@@ -171,6 +171,12 @@ export function notificationTarget(item: NotificationItem, role: RoleCode | unde
 
 function wardTarget(type: string, entity: string | null, id: number | null): string | null {
   switch (entity) {
+    case 'SanctionComplaint':
+      return id ? `/ward/more/complaints/${id}` : '/ward/more/complaints';
+    case 'PermitRevocation':
+      return id ? `/ward/more/revocations/${id}` : '/ward/more/revocations';
+    case 'PenaltyRefund':
+      return '/ward/more/penalty-refunds';
     case 'BusinessRegistration':
       return id ? `/ward/inbox/registrations/${id}` : '/ward/inbox';
     case 'RentalApplication':
