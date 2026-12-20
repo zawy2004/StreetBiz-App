@@ -169,7 +169,26 @@ export type FileComplaintRequest = {
 };
 
 /** Server limits (SanctionComplaintUseCases.ComplaintRules), checked here first. */
-export const SANCTION_LIMITS = { content: 2000, note: 1000, attachments: 5, refundNote: 500 } as const;
+export const SANCTION_LIMITS = {
+  content: 2000,
+  note: 1000,
+  number: 50,
+  attachments: 5,
+  grounds: 1000,
+  legalBasis: 500,
+  urgentReason: 500,
+  refundNote: 500,
+} as const;
+
+/** Step one of a revocation: the notice that opens the household's time to explain. */
+export type NoticeRevocationRequest = {
+  permitId: number;
+  kind: RevocationKind;
+  grounds: string;
+  legalBasis: string;
+  explanationMethod: ExplanationMethod;
+  basedOnThreshold: boolean;
+};
 
 export const vendorSanctionApi = {
   /** The fines and revocation decisions the household can still complain about. */
@@ -198,6 +217,61 @@ export const complaintDocumentPath = (id: number, kind: ComplaintDocumentKind) =
   `/vendor/sanction-complaints/${id}/documents/${kind}`;
 export const revocationDocumentPath = (id: number, kind: RevocationDocumentKind) =>
   `/vendor/revocations/${id}/documents/${kind}`;
+
+const query = (status?: string) => (status ? `?status=${encodeURIComponent(status)}` : '');
+
+/** The ward's side: complaints, the Treasury refunds they lead to, and the two-step revocation. */
+export const wardSanctionApi = {
+  complaints: (status?: ComplaintStatus) => apiGet<Complaint[]>(`/ward/sanction-complaints${query(status)}`),
+  complaint: (id: number) => apiGet<Complaint>(`/ward/sanction-complaints/${id}`),
+  /** Thụ lý, or the written reason it is not accepted (Điều 11, 27). */
+  decideAcceptance: (id: number, body: { accept: boolean; isComplex: boolean; note: string | null }) =>
+    apiPost<SanctionActionResult>(`/ward/sanction-complaints/${id}/acceptance`, body),
+  /** Điều 30: when the dialogue was held, and its minutes. */
+  recordDialogue: (id: number, body: { heldAt: string; minutes: string }) =>
+    apiPost<SanctionActionResult>(`/ward/sanction-complaints/${id}/dialogue`, body),
+  /** Điều 35: suspends the fine's execution while the complaint is resolved. */
+  suspendExecution: (id: number, decisionNumber: string) =>
+    apiPost<SanctionActionResult>(`/ward/sanction-complaints/${id}/suspend-execution`, { decisionNumber }),
+  /** Điều 31: uphold, amend (a lower fine) or annul. */
+  resolve: (id: number, body: { outcome: ComplaintDecision; decisionNumber: string; summary: string; amendedAmount: number | null }) =>
+    apiPost<SanctionActionResult>(`/ward/sanction-complaints/${id}/resolve`, body),
+
+  refunds: (status?: RefundStatus) => apiGet<PenaltyRefund[]>(`/ward/penalty-refunds${query(status)}`),
+  /** The Lệnh hoàn trả khoản thu NSNN the decider issued and sent to the Treasury. */
+  recordOrder: (id: number, body: { orderNumber: string; issuedOn: string }) =>
+    apiPost<SanctionActionResult>(`/ward/penalty-refunds/${id}/order`, body),
+  /** The Treasury's reference once it paid the household back. */
+  recordTreasuryRefund: (id: number, body: { reference: string; refundedOn: string }) =>
+    apiPost<SanctionActionResult>(`/ward/penalty-refunds/${id}/treasury`, body),
+
+  /** What revoking this permit settles today: rent back, deposit and the fees owed. */
+  preview: (permitId: number, kind: RevocationKind) =>
+    apiGet<RevocationSettlement>(`/ward/revocations/preview?permitId=${permitId}&kind=${encodeURIComponent(kind)}`),
+  revocations: (status?: RevocationStatus) => apiGet<Revocation[]>(`/ward/revocations${query(status)}`),
+  revocation: (id: number) => apiGet<Revocation>(`/ward/revocations/${id}`),
+  notice: (body: NoticeRevocationRequest) => apiPost<SanctionActionResult>('/ward/revocations', body),
+  /** Step two: the decision, once the household explained or its time ran out. */
+  decide: (id: number, body: { decisionNumber: string; reasoning: string; urgentReason: string | null }) =>
+    apiPost<SanctionActionResult>(`/ward/revocations/${id}/decide`, body),
+  withdraw: (id: number, reason: string) => apiPost<SanctionActionResult>(`/ward/revocations/${id}/withdraw`, { reason }),
+  /** The transfer that paid the unused rent back. */
+  recordRentRefund: (id: number, reference: string) =>
+    apiPost<SanctionActionResult>(`/ward/revocations/${id}/rent-refund`, { reference }),
+};
+
+export const wardComplaintDocumentPath = (id: number, kind: ComplaintDocumentKind) =>
+  `/ward/sanction-complaints/${id}/documents/${kind}`;
+export const wardRevocationDocumentPath = (id: number, kind: RevocationDocumentKind) =>
+  `/ward/revocations/${id}/documents/${kind}`;
+
+export const wardSanctionKeys = {
+  complaints: (status?: ComplaintStatus) => ['ward', 'sanction-complaints', status ?? 'all'] as const,
+  complaint: (id: number) => ['ward', 'sanction-complaint', id] as const,
+  refunds: (status?: RefundStatus) => ['ward', 'penalty-refunds', status ?? 'all'] as const,
+  revocations: (status?: RevocationStatus) => ['ward', 'revocations', status ?? 'all'] as const,
+  revocation: (id: number) => ['ward', 'revocation', id] as const,
+};
 
 export const sanctionKeys = {
   targets: ['vendor', 'complaint-targets'] as const,
