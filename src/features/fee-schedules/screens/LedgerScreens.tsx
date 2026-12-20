@@ -7,6 +7,7 @@ import { Button } from '@/components/common/Button';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Icon } from '@/components/common/Icon';
 import { ProtectedFileTile, shareProtectedFile } from '@/components/common/ProtectedFile';
+import { Banner } from '@/components/feedback/Banner';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { ErrorState, ListSkeleton } from '@/components/feedback/States';
 import { StateView } from '@/components/feedback/StateView';
@@ -325,6 +326,9 @@ export function VendorViolationsScreen() {
       gap={18}
     >
       <Stack.Screen options={{ title: 'Lịch sử vi phạm' }} />
+      <Banner tone="info" title="Không đồng ý với quyết định xử phạt?" action={{ label: 'Khiếu nại & hoàn tiền phạt', onPress: () => router.push('/vendor/finance/complaints' as Href) }}>
+        Bạn khiếu nại lần đầu đến người đã ra quyết định trong 90 ngày. Tiền phạt đã nộp mà quyết định bị huỷ hoặc giảm do Kho bạc hoàn trả.
+      </Banner>
       {isLoading ? (
         <>
           <Skeleton height={200} radius={radius.pass} />
@@ -361,7 +365,7 @@ export function VendorViolationsScreen() {
               stub={
                 v.penaltyAmount != null || s ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <Text maxFontSizeMultiplier={1.4} style={[v.penaltyAmount != null ? sign.price : text.headline, { color: colors.ink }, tabular]}>{v.penaltyAmount != null ? formatVnd(v.penaltyAmount) : 'Không phạt tiền'}</Text>
+                    <Text maxFontSizeMultiplier={1.4} style={[v.penaltyAmount != null ? sign.price : text.headline, { color: colors.ink }, tabular]}>{v.penaltyStatus === 'WARNED' ? 'Cảnh cáo' : v.penaltyAmount != null ? formatVnd(v.penaltyAmount) : 'Không phạt tiền'}</Text>
                     {s ? <StatusPill label={s.label} tone={s.tone} /> : null}
                   </View>
                 ) : undefined

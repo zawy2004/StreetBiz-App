@@ -68,6 +68,20 @@ export function copyInterviewToWizard(): void {
     wizard.setField(key, values[key] as never);
   }
   if (!wizard.idType) wizard.setField('idType', 'CCCD');
+  // Mẫu số 1 mục 3: what the vendor said they sell becomes the lines table, the first item the
+  // main line. Its level-4 code is picked from the catalogue in the wizard (the assistant never guesses one).
+  const after = useNewRegistrationStore.getState();
+  if (!after.businessLines.some((l) => l.lineName.trim()) && after.businessLine.trim()) {
+    const items = after.businessLine.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    wizard.setField('businessLines', items.map((lineName, i) => ({ lineCode: '', lineName, isMain: i === 0 })));
+  }
+  // Mẫu số 1: an itinerant seller does not trade at the premises; the commitments agreed on the card.
+  const itinerant = after.vendorType === 'ITINERANT';
+  wizard.setField('noFixedLocation', itinerant);
+  if (session.form68Commitments) {
+    for (const key of ['commitDataSharing', 'commitEligibility', 'commitTruthful'] as const) wizard.setField(key, true);
+    wizard.setField('commitPremises', !itinerant);
+  }
   session.handOff(snapshotOf(values));
 }
 

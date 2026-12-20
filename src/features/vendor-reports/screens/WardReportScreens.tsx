@@ -23,9 +23,9 @@ import type { VendorReportType } from '@/features/vendor-map/community-api';
 import { AiSuggestionCard } from '@/features/ward-administration/components/ReviewParts';
 import { colors, fonts, radius, shadow, sign, tabular, text, type StatusTone } from '@/theme';
 import { Pass, Plate } from '@/ui';
-import { formatDueDay, formatVietnamDateTime, formatVnd } from '@/utils/format';
-import { NOTE_MAX, REPORT_TYPE_ICONS, reportStatusLabel, reportTypeLabel, resolveErrors, type ResolveChoice } from '../report-view';
-import { WARD_REPORTS_PAGE_SIZE, wardReportKeys, wardReportsApi, type PermitPrecheck, type WardReportFilter, type WardReportStatus, type WardVendorReport, type WardVendorReportSummary } from '../ward-reports-api';
+import { formatDueDay, formatVietnamDate, formatVietnamDateTime, formatVnd } from '@/utils/format';
+import { NOTE_MAX, REPORT_TYPE_ICONS, reportStatusLabel, reportTypeLabel, resolveErrors, type ResolveChoice, type ResolveErrors } from '../report-view';
+import { FOLLOW_UP_DAYS, WARD_REPORTS_PAGE_SIZE, wardReportKeys, wardReportsApi, type PermitPrecheck, type WardReportFilter, type WardReportStatus, type WardVendorReport, type WardVendorReportSummary } from '../ward-reports-api';
 
 const go = (href: string) => router.push(href as Href);
 
@@ -201,7 +201,8 @@ export function WardReportDetailScreen() {
   const [action, setAction] = useState<Action>('DISMISSED');
   const [note, setNote] = useState('');
   const [refund, setRefund] = useState('');
-  const [errors, setErrors] = useState<{ note?: string; refund?: string }>({});
+  const [days, setDays] = useState(String(FOLLOW_UP_DAYS.default));
+  const [errors, setErrors] = useState<ResolveErrors>({});
   const apply = (next: WardVendorReport) => {
     cache.setQueryData(key, next);
     void cache.invalidateQueries({ queryKey: [...wardReportKeys.all, 'list'] });
@@ -216,14 +217,26 @@ export function WardReportDetailScreen() {
     mutationFn: (outcome: ResolveChoice) => {
       const d = detail.data!;
       const amount = outcome === 'MEDIATED' && refund.trim() ? Number(refund.trim()) : undefined;
-      return wardReportsApi.resolve(reportId, { expectedStatus: d.status, outcome, note: note.trim(), ...(amount != null ? { refundAmount: amount } : {}) });
+      return wardReportsApi.resolve(reportId, {
+        expectedStatus: d.status,
+        outcome,
+        note: note.trim(),
+        ...(amount != null ? { refundAmount: amount } : {}),
+        ...(outcome === 'NOT_CONFIRMED' ? { followUpDays: Number(days) } : {}),
+      });
     },
     onSuccess: (next, outcome) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       apply(next);
       setNote('');
       setRefund('');
-      showToast(outcome === 'DISMISSED' ? 'Đã bác phản ánh. Người phản ánh nhận thông báo kèm lý do.' : 'Đã ghi nhận hòa giải. Người phản ánh và người bán nhận thông báo.');
+      showToast(
+        outcome === 'DISMISSED'
+          ? 'Đã bác phản ánh. Người phản ánh nhận thông báo kèm lý do.'
+          : outcome === 'NOT_CONFIRMED'
+            ? 'Đã đóng phản ánh. Ô được đưa vào danh sách kiểm tra đột xuất.'
+            : 'Đã ghi nhận hòa giải. Người phản ánh và người bán nhận thông báo.',
+      );
     },
     onError: (e) => {
       showToast(errorMessage(e), 'error');
@@ -259,18 +272,20 @@ export function WardReportDetailScreen() {
 
   const submit = () => {
     if (action === 'VIOLATION') return go(`/ward/patrol/violations/new?sourceReportId=${d.reportId}`);
-    const next = resolveErrors(action, note, refund, e?.chargedAmount);
+    const next = resolveErrors(action, note, refund, e?.chargedAmount, days);
     setErrors(next);
-    if (next.note || next.refund) return;
+    if (next.note || next.refund || next.days) return;
     const amount = action === 'MEDIATED' && refund.trim() ? Number(refund.trim()) : null;
     Alert.alert(
-      action === 'DISMISSED' ? `Bác phản ánh #${d.reportId}?` : `Ghi nhận đã hòa giải phản ánh #${d.reportId}?`,
+      action === 'DISMISSED' ? `Bác phản ánh #${d.reportId}?` : action === 'NOT_CONFIRMED' ? `Đóng phản ánh #${d.reportId}?` : `Ghi nhận đã hòa giải phản ánh #${d.reportId}?`,
       action === 'DISMISSED'
         ? 'Phản ánh được đóng. Người phản ánh nhận thông báo kèm lý do bạn ghi; người bán nhận thông báo đã đóng.'
-        : `Phản ánh được đóng là đã hòa giải${amount ? `, khách được hoàn ${formatVnd(amount)}` : ''}. Người phản ánh và người bán nhận thông báo.`,
+        : action === 'NOT_CONFIRMED'
+          ? `Phản ánh được đóng là chưa xác lập được vi phạm. Ô được kiểm tra đột xuất trong ${days} ngày; đây là lời nhắc, không tính là vi phạm của người bán.`
+          : `Phản ánh được đóng là đã hòa giải${amount ? `, khách được hoàn ${formatVnd(amount)}` : ''}. Người phản ánh và người bán nhận thông báo.`,
       [
         { text: 'Quay lại', style: 'cancel' },
-        { text: action === 'DISMISSED' ? 'Bác phản ánh' : 'Ghi nhận', style: action === 'DISMISSED' ? 'destructive' : 'default', onPress: () => resolve.mutate(action) },
+        { text: action === 'DISMISSED' ? 'Bác phản ánh' : action === 'NOT_CONFIRMED' ? 'Đóng phản ánh' : 'Ghi nhận', style: action === 'DISMISSED' ? 'destructive' : 'default', onPress: () => resolve.mutate(action) },
       ],
     );
   };
@@ -395,6 +410,7 @@ export function WardReportDetailScreen() {
             options={[
               { key: 'DISMISSED', label: 'Bác' },
               { key: 'MEDIATED', label: 'Đã hòa giải' },
+              { key: 'NOT_CONFIRMED', label: 'Chưa xác lập' },
               { key: 'VIOLATION', label: 'Lập biên bản' },
             ]}
           />
@@ -412,6 +428,32 @@ export function WardReportDetailScreen() {
                 hint={`${note.trim().length}/${NOTE_MAX} ký tự. Người phản ánh sẽ đọc lý do này.`}
                 error={errors.note}
               />
+            ) : action === 'NOT_CONFIRMED' ? (
+              <>
+                <TextField
+                  label="Kết quả kiểm tra tại chỗ"
+                  value={note}
+                  onChangeText={(v) => {
+                    setNote(v.slice(0, NOTE_MAX));
+                    setErrors((x) => ({ ...x, note: undefined }));
+                  }}
+                  multiline
+                  placeholder="VD: 15h20 cán bộ đến ô A-01, quầy đã thu gọn trong ranh giới ô."
+                  hint={`${note.trim().length}/${NOTE_MAX} ký tự. Người phản ánh sẽ đọc nội dung này.`}
+                  error={errors.note}
+                />
+                <TextField
+                  label="Kiểm tra đột xuất trong (ngày)"
+                  value={days}
+                  onChangeText={(v) => {
+                    setDays(v.replace(/[^0-9]/g, '').slice(0, 2));
+                    setErrors((x) => ({ ...x, days: undefined }));
+                  }}
+                  keyboardType="number-pad"
+                  hint="Lần quét mã QR tiếp theo của cán bộ tại ô được ghi nhận là đã kiểm tra lại."
+                  error={errors.days}
+                />
+              </>
             ) : action === 'MEDIATED' ? (
               <>
                 <TextField
@@ -451,10 +493,10 @@ export function WardReportDetailScreen() {
               </View>
             )}
             <Button
-              label={action === 'DISMISSED' ? 'Bác phản ánh' : action === 'MEDIATED' ? 'Ghi nhận đã hòa giải' : 'Mở biên bản vi phạm'}
+              label={action === 'DISMISSED' ? 'Bác phản ánh' : action === 'MEDIATED' ? 'Ghi nhận đã hòa giải' : action === 'NOT_CONFIRMED' ? 'Đóng phản ánh, kiểm tra đột xuất' : 'Mở biên bản vi phạm'}
               variant={action === 'DISMISSED' ? 'danger' : action === 'VIOLATION' ? 'sign' : 'primary'}
               size={56}
-              icon={action === 'DISMISSED' ? { sf: 'xmark.circle.fill', md: 'cancel' } : action === 'MEDIATED' ? { sf: 'hands.clap.fill', md: 'handshake' } : { sf: 'doc.badge.plus', md: 'gavel' }}
+              icon={action === 'DISMISSED' ? { sf: 'xmark.circle.fill', md: 'cancel' } : action === 'MEDIATED' ? { sf: 'hands.clap.fill', md: 'handshake' } : action === 'NOT_CONFIRMED' ? { sf: 'eye.fill', md: 'visibility' } : { sf: 'doc.badge.plus', md: 'gavel' }}
               loading={resolve.isPending}
               disabled={resolve.isPending}
               onPress={submit}
@@ -469,13 +511,14 @@ export function WardReportDetailScreen() {
               rows={[
                 { label: 'Kết quả', value: s.label, emphasis: true },
                 d.outcome.refundAmount ? { label: 'Hoàn cho khách', value: formatVnd(d.outcome.refundAmount) } : null,
+                d.outcome.followUpDueOn ? { label: 'Kiểm tra đột xuất đến hết', value: formatVietnamDate(d.outcome.followUpDueOn) } : null,
                 d.outcome.reviewedByName ? { label: 'Cán bộ', value: d.outcome.reviewedByName } : null,
                 d.outcome.reviewedAt ? { label: 'Lúc', value: formatVietnamDateTime(d.outcome.reviewedAt) } : null,
               ]}
             />
             {d.outcome.note ? (
               <View style={{ gap: 4 }}>
-                <Text style={[text.caption, { color: colors.muted }]}>{d.outcome.resolution === 'DISMISSED' ? 'Lý do (người phản ánh đọc được)' : d.outcome.resolution === 'VIOLATION_RECORDED' ? 'Biên bản' : 'Ghi chú hòa giải'}</Text>
+                <Text style={[text.caption, { color: colors.muted }]}>{d.outcome.resolution === 'DISMISSED' ? 'Lý do (người phản ánh đọc được)' : d.outcome.resolution === 'NOT_CONFIRMED' ? 'Kết quả kiểm tra (người phản ánh đọc được)' : d.outcome.resolution === 'VIOLATION_RECORDED' ? 'Biên bản' : 'Ghi chú hòa giải'}</Text>
                 <Text style={[text.callout, { color: colors.ink }]}>{d.outcome.note}</Text>
               </View>
             ) : null}

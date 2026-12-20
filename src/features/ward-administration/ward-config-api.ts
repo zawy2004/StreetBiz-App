@@ -263,6 +263,11 @@ export type PenaltyRate = {
   createdAt: string;
   isInUse: boolean;
   actorName: string;
+  /** What the cited provision allows besides the fine (older servers: none). */
+  allowsWarning?: boolean;
+  permitSuspensionMinMonths?: number | null;
+  permitSuspensionMaxMonths?: number | null;
+  allowsConfiscation?: boolean;
 };
 export type WardPenaltyType = {
   violationType: string;
@@ -283,6 +288,13 @@ export type SetPenaltyRateRequest = {
   bracketMax: number;
   effectiveFrom: string;
   expectedCurrentScheduleId: number | null;
+  /** The provision provides a warning (Điều 22 Luật XLVPHC). */
+  allowsWarning: boolean;
+  /** The provision's tước-giấy-phép frame in months (Điều 25): both or neither, 1-24. */
+  permitSuspensionMinMonths: number | null;
+  permitSuspensionMaxMonths: number | null;
+  /** The provision provides confiscation of exhibits (Điều 26). */
+  allowsConfiscation: boolean;
 };
 
 /** Null fields mean the feature is off for this ward -- no "consider revoking" banner, no

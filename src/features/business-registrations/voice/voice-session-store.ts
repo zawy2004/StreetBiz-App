@@ -55,6 +55,8 @@ type VoiceSession = {
   /** Suggested on reaching the card; the vendor changes it in the wizard. */
   displayName: string;
   foodSafety: boolean;
+  /** The four commitments of Mẫu số 1, agreed on the confirm card. */
+  form68Commitments: boolean;
   /**
    * Set when the vendor tapped "Sửa": the interview's values were copied into the wizard store
    * and the wizard is their home from then on. `snapshot` is what was copied, to tell edits apart.
@@ -74,6 +76,7 @@ type VoiceSessionActions = {
   setKyc: (extraction: KycIdCardExtraction) => void;
   setDisplayName: (name: string) => void;
   setFoodSafety: (value: boolean) => void;
+  setForm68Commitments: (value: boolean) => void;
   handOff: (snapshot: Record<string, string>) => void;
   finish: (result: VoiceResult) => void;
   clear: () => void;
@@ -97,6 +100,7 @@ const initial: VoiceSession = {
   kyc: null,
   displayName: '',
   foodSafety: false,
+  form68Commitments: false,
   handedOff: false,
   snapshot: null,
   result: null,
@@ -165,6 +169,7 @@ export const useVoiceSessionStore = create<VoiceSession & VoiceSessionActions>((
     })),
   setDisplayName: (displayName) => set({ displayName }),
   setFoodSafety: (foodSafety) => set({ foodSafety }),
+  setForm68Commitments: (form68Commitments) => set({ form68Commitments }),
   handOff: (snapshot) => set({ handedOff: true, snapshot }),
   finish: (result) => set({ ...initial, phase: 'done', result }),
   clear: () => set(initial),

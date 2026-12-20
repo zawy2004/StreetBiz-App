@@ -173,6 +173,22 @@ export type RentalContract = {
   cancelledAt: string | null;
   createdAt: string;
   updatedAt: string | null;
+  /** The ground the contract lets; given when one contract is read, not in the list. */
+  survey?: SlotSurvey | null;
+};
+
+/** A let slot's size, orientation, neighbours and fixed marks, for checking it with a tape. */
+export type SlotSurvey = {
+  /** CONTRACT: recorded at signing. SLOT: the slot's current figures. */
+  source: 'CONTRACT' | 'SLOT';
+  latitude: number;
+  longitude: number;
+  widthMeters: number | null;
+  lengthMeters: number | null;
+  areaSquareMeters: number | null;
+  bearingDegrees: number | null;
+  neighbors: { slotCode: string; edgeGapMeters: number; directionDegrees: number }[];
+  landmarks: { label: string; featureType: string; alongMeters: number; crossMeters: number; directionDegrees: number }[];
 };
 
 export type RenewalRequest = {

@@ -29,7 +29,8 @@ import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { daypart, Plate, RoundButton, Section, Signboard, type Daypart, useLightStatusBar } from '@/ui';
 import { formatVietnamDate, formatVnd } from '@/utils/format';
 import { useWardDashboard } from '../useWardReports';
-import { complianceApi, type WardRenewalItem } from '../ward-api';
+import { registrationSubtitle } from '../registration-workflow';
+import { complianceApi, workingDaysLabel, workingDaysTone, type WardRenewalItem } from '../ward-api';
 
 const go = (href: string) => router.push(href as Href);
 const todayVi = () => new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -285,6 +286,10 @@ type QueueItem = {
   reasons: string[];
   fastTrack?: boolean;
   overdue?: boolean;
+  /** Bước 4: working days left until the due day (negative once overdue). */
+  daysLeft?: number | null;
+  /** The due day (yyyy-MM-dd), for ordering within the same risk. */
+  dueOn?: string | null;
   submittedAt: string;
   href: string;
 };
@@ -334,12 +339,15 @@ export function WardInboxScreen() {
         key: `REG-${r.id}`,
         category: 'REG',
         title: r.displayName || r.ownerName || `Hồ sơ #${r.id}`,
-        subtitle: `Đăng ký điểm bán, ${r.vendorType === 'FIXED_STOREFRONT' ? 'cửa hàng cố định' : 'hàng rong lưu động'}`,
+        subtitle: registrationSubtitle(r.vendorType, r.status),
         priority: r.fastTrack,
         status: r.status,
         risk: q?.score ?? 0,
         reasons: (q?.breakdown ?? []).map((b) => `${b.reason} (+${b.points}đ)`),
-        submittedAt: r.createdAt,
+        overdue: r.isOverdue ?? false,
+        daysLeft: r.workingDaysLeft ?? null,
+        dueOn: r.resultDueOn ?? null,
+        submittedAt: r.submittedAt ?? r.createdAt,
         href: `/ward/inbox/registrations/${r.id}`,
       };
     });
@@ -383,7 +391,9 @@ export function WardInboxScreen() {
         href: `/ward/inbox/renewals/${rn.id}`,
       };
     });
-    return [...regs, ...apps, ...rens].sort((a, b) => b.risk - a.risk);
+    // Riskiest first; within the same risk, the nearest due day first (Hạn xử lý).
+    const due = (i: QueueItem) => i.dueOn ?? '9999-12-31';
+    return [...regs, ...apps, ...rens].sort((a, b) => b.risk - a.risk || due(a).localeCompare(due(b)));
   }, [enrollments, rentPending, rentReview, rentMore, renewals, risk]);
   const fast = renewals.filter((r) => r.isFastTrackEligible);
   const visible = category === 'ALL' ? items : category === 'FAST' ? items.filter((i) => i.fastTrack) : items.filter((i) => i.category === category);
@@ -399,7 +409,7 @@ export function WardInboxScreen() {
         <View style={{ flexDirection: 'row', paddingVertical: 14 }}>
           <Tally label="Đang chờ" value={loading ? '…' : String(items.length)} ink={colors.ink} />
           <Tally label="Cần xem kỹ" value={loading ? '…' : String(items.filter((i) => i.risk > 0).length)} ink={colors.onMango} divider />
-          <Tally label="Quá hạn" value={loading ? '…' : String(renewals.filter((r) => r.isOverdue).length)} ink={colors.onDanger} divider />
+          <Tally label="Quá hạn" value={loading ? '…' : String(items.filter((i) => i.overdue).length)} ink={colors.onDanger} divider />
         </View>
       </View>
 
@@ -542,6 +552,7 @@ function QueueRow({ item, first }: { item: QueueItem; first?: boolean }) {
           {item.priority ? <StatusPill label="Ưu tiên xét nhanh" tone="ok" /> : null}
           {item.fastTrack ? <AiTag label="Xét nhanh" /> : null}
           {item.risk > 0 ? <StatusPill label={`Rủi ro ${item.risk}đ`} tone="pending" /> : null}
+          {item.daysLeft != null ? <StatusPill label={workingDaysLabel(item.daysLeft)} tone={workingDaysTone(item.daysLeft)} /> : null}
           <Text style={[text.caption, tabular, { color: colors.muted }]}>Nộp {formatVietnamDate(item.submittedAt)}</Text>
         </View>
         {item.reasons.length ? (
@@ -647,6 +658,11 @@ export function WardMoreScreen() {
         <ListRow title="Lịch sử thu" subtitle="Từng khoản đã thu, biên lai PDF" icon={{ sf: 'list.bullet.rectangle', md: 'receipt' }} tint={colors.onLeaf} tileColor={colors.leafTint} onPress={() => go('/ward/more/finance/history')} />
         <ListRow title="Báo cáo thu" subtitle="Theo kỳ, đúng hạn, theo tuyến" icon={{ sf: 'chart.bar.fill', md: 'bar_chart' }} onPress={() => go('/ward/more/reports')} />
         <ListRow title="Hộ còn nợ phí" subtitle="Nhắc nợ trong ứng dụng" icon={{ sf: 'person.crop.circle.badge.exclamationmark', md: 'person_alert' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/debtors')} />
+      </ListGroup>
+      <ListGroup title="Xử phạt & khiếu nại">
+        <ListRow title="Đơn khiếu nại" subtitle="Thụ lý, đối thoại, quyết định giải quyết" icon={{ sf: 'text.bubble.fill', md: 'forum' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/ward/more/complaints')} />
+        <ListRow title="Thu hồi ô" subtitle="Thông báo dự kiến, giải trình, quyết định" icon={{ sf: 'xmark.octagon.fill', md: 'block' }} tint={colors.danger} tileColor={colors.dangerTint} onPress={() => go('/ward/more/revocations')} />
+        <ListRow title="Hoàn tiền phạt" subtitle="Lệnh hoàn trả, chứng từ Kho bạc" icon={{ sf: 'arrow.uturn.backward.circle.fill', md: 'currency_exchange' }} tint={colors.onMango} tileColor={colors.mangoTint} onPress={() => go('/ward/more/penalty-refunds')} />
       </ListGroup>
       <ListGroup title="Cấu hình phường">
         <ListRow title="Biểu giá thuê theo tuyến" subtitle="Giá, phí, hình thức thuê" icon={{ sf: 'tag.fill', md: 'sell' }} tint={colors.sign} tileColor={colors.signTint} onPress={() => go('/ward/more/pricing')} />

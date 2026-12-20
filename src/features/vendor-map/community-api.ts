@@ -95,6 +95,8 @@ export type PermitVerification = {
   longitude: number | null;
   validFrom: string | null;
   validUntil: string | null;
+  /** How much pavement the permit covers. Older servers leave it out. */
+  slotSize?: { widthMeters: number; lengthMeters: number; areaSquareMeters: number } | null;
   /** Only when the permit is VALID and the stall keeps a board on StreetBiz; absent from an older server. */
   priceBoard?: PublicPriceBoard | null;
   /** Food safety, read live like the board: only for a VALID permit; absent from an older server. */
@@ -160,7 +162,8 @@ export type ReportPriceEvidence = {
   purchasedAt: string;
 };
 
-export type ReportResolution = 'DISMISSED' | 'MEDIATED' | 'VIOLATION_RECORDED';
+/** NOT_CONFIRMED: the officer went and could not establish it; the slot is checked again unannounced. */
+export type ReportResolution = 'DISMISSED' | 'MEDIATED' | 'NOT_CONFIRMED' | 'VIOLATION_RECORDED';
 
 /** "Phản ánh của tôi": the caller's own report and how the ward closed it. */
 export type MyVendorReport = {

@@ -103,7 +103,8 @@ function MoneyRow({
   tileWash: string;
   title: React.ReactNode;
   lines: string[];
-  amount: number;
+  /** A figure in VND, or words where a row has no money in it (a warning). */
+  amount: number | string;
   pill?: { label: string; tone: keyof typeof statusTones } | null;
   onPress?: () => void;
   emphasis?: boolean;
@@ -123,7 +124,7 @@ function MoneyRow({
         ))}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 6 }}>
-        <Text maxFontSizeMultiplier={1.4} style={[sign.price, { color: colors.ink }, tabular]}>{formatVnd(amount)}</Text>
+        <Text maxFontSizeMultiplier={1.4} style={[sign.price, { color: colors.ink }, tabular]}>{typeof amount === 'number' ? formatVnd(amount) : amount}</Text>
         {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
       </View>
       {onPress ? <Icon sf="chevron.right" md="chevron_right" size={13} color={colors.muted} /> : null}
@@ -169,7 +170,7 @@ export function PenaltyRow({ penalty, onPress }: { penalty: PenaltyListDto; onPr
       tileWash={unpaid ? colors.dangerTint : colors.sunken}
       title={<Text style={{ fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.ink }} numberOfLines={2}>{penalty.violationLabel}</Text>}
       lines={[[penalty.slotCode ? `Ô ${penalty.slotCode}` : null, `Lập ${formatVietnamDate(penalty.issuedAt)}`].filter(Boolean).join(', ')]}
-      amount={penalty.amount}
+      amount={penalty.penaltyStatus === 'WARNED' ? 'Cảnh cáo' : penalty.amount}
       pill={{ label: s.label, tone: s.tone }}
       onPress={onPress}
     />

@@ -5,7 +5,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Icon } from '@/components/common/Icon';
 import { KerbStrip } from '@/components/common/KerbStrip';
 import { colors, fonts, radius, shadow, sign, space, tabular, text } from '@/theme';
-import { LEGAL_BASIS, LEGAL_PAGES, PRIVACY, SLOT_RULES, TERMS, type LegalBlock, type LegalDocument } from './legal-content';
+import { ConsentsPanel } from './ConsentsPanel';
+import { DATA_POLICY, LEGAL_BASIS, LEGAL_PAGES, PRIVACY, SLOT_RULES, TERMS, type LegalBlock, type LegalDocument } from './legal-content';
 import { readingMinutes } from './reading-time';
 
 const DOCS: Record<string, LegalDocument> = {
@@ -13,6 +14,8 @@ const DOCS: Record<string, LegalDocument> = {
   privacy: PRIVACY,
   'slot-rules': SLOT_RULES,
   basis: LEGAL_BASIS,
+  /** Bước 10: "Chính sách xử lý dữ liệu", with the consents panel. */
+  'data-policy': DATA_POLICY,
 };
 
 /** Each document's symbol on its cover. */
@@ -21,6 +24,7 @@ const DOC_ICON: Record<string, { sf: string; md: string }> = {
   privacy: { sf: 'hand.raised.fill', md: 'privacy_tip' },
   'slot-rules': { sf: 'square.grid.3x3.fill', md: 'grid_view' },
   basis: { sf: 'building.columns.fill', md: 'account_balance' },
+  'data-policy': { sf: 'lock.shield.fill', md: 'shield_person' },
 };
 
 const NOTE_TONE = {
@@ -143,6 +147,8 @@ export function LegalScreen() {
           </View>
         ))}
       </View>
+
+      {doc === 'data-policy' ? <ConsentsPanel /> : null}
 
       {/* Contents: a list that jumps to its section */}
       <View style={{ gap: 10 }}>

@@ -13,7 +13,10 @@ export const STATUS_LABELS: Record<string, { label: string; tone: StatusTone }> 
   // proposals, renewals, transfers and orders all use it.
   PENDING: { label: 'Chờ duyệt', tone: 'pending' },
   SUBMITTED: { label: 'Đã nộp', tone: 'pending' },
+  RECEIVED: { label: 'Đã tiếp nhận', tone: 'pending' },
   UNDER_REVIEW: { label: 'Đang xét', tone: 'pending' },
+  PENDING_APPROVAL: { label: 'Chờ phê duyệt', tone: 'pending' },
+  AWAITING_TAX_CODE: { label: 'Đang cấp mã số', tone: 'pending' },
   MORE_INFORMATION_REQUIRED: { label: 'Cần bổ sung', tone: 'pending' },
   APPROVED: { label: 'Đã duyệt', tone: 'ok' },
   ACTIVE: { label: 'Đang hoạt động', tone: 'ok' },
@@ -26,6 +29,12 @@ export const STATUS_LABELS: Record<string, { label: string; tone: StatusTone }> 
   PAID: { label: 'Đã thanh toán', tone: 'ok' },
   UNPAID: { label: 'Chưa thanh toán', tone: 'danger' },
   WAIVED: { label: 'Đã miễn', tone: 'neutral' },
+  // A decision whose sanction is a warning (Điều 22 Luật XLVPHC): nothing to pay.
+  WARNED: { label: 'Đã cảnh cáo', tone: 'neutral' },
+  // Exhibits held at a violation (tang vật), until the decision settles them.
+  HELD: { label: 'Đang tạm giữ', tone: 'pending' },
+  CONFISCATED: { label: 'Đã tịch thu', tone: 'danger' },
+  RETURNED: { label: 'Đã trả lại', tone: 'ok' },
   RESOLVED: { label: 'Đã xử lý', tone: 'ok' },
   ACCEPTED: { label: 'Đã chấp nhận', tone: 'ok' },
   ACCEPTED_BY_RECEIVER: { label: 'Bên nhận đã đồng ý', tone: 'pending' },

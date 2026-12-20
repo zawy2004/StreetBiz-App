@@ -10,3 +10,6 @@ export * from './payout-account-api';
 export * from './tax-api';
 export * from './refund-api';
 export * from './account-email-api';
+export * from './vendor-level-api';
+export * from './registration-change-api';
+export * from './data-protection-api';

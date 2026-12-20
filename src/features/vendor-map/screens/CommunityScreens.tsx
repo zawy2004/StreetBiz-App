@@ -182,6 +182,7 @@ function Verdict({
   const valid = result.isValid;
   const distance = point && result.latitude != null && result.longitude != null ? haversineMeters(point, { latitude: result.latitude, longitude: result.longitude }) : null;
   const rows = [
+    result.slotSize ? { label: 'Diện tích được phép', value: `${result.slotSize.widthMeters.toLocaleString('vi-VN')} × ${result.slotSize.lengthMeters.toLocaleString('vi-VN')} m (${result.slotSize.areaSquareMeters.toLocaleString('vi-VN')} m²)` } : null,
     result.validFrom && result.validUntil ? { label: 'Hiệu lực', value: `${formatVietnamDate(result.validFrom)} – ${formatVietnamDate(result.validUntil)}` } : null,
     distance != null ? { label: 'Bạn cách ô cấp phép', value: distanceLabel(distance) } : null,
   ];

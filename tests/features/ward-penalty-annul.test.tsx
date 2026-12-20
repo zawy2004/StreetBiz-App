@@ -43,10 +43,14 @@ const detail: WardFinanceContractDetail = {
 
 afterEach(() => jest.restoreAllMocks());
 
-it('records that the decision of a paid fine was annulled, with a reason', async () => {
+/**
+ * Điều 18 Luật XLVPHC: the person who imposed a fine annuls it, or lowers it, by a numbered
+ * decision. What was paid comes back from the State Treasury, never from StreetBiz.
+ */
+async function open(authority: string | null) {
   jest.spyOn(wardFinanceApi, 'getContract').mockResolvedValue(detail);
-  jest.spyOn(wardApi, 'me').mockResolvedValue({ sanctionAuthorityTitle: null } as never);
-  const annul = jest.spyOn(wardFinanceApi, 'annulPaidPenalty').mockResolvedValue({ message: 'Đã ghi nhận huỷ quyết định' });
+  jest.spyOn(wardApi, 'me').mockResolvedValue({ sanctionAuthorityTitle: authority } as never);
+  const correct = jest.spyOn(wardFinanceApi, 'correctPenalty').mockResolvedValue({ message: 'Đã ra quyết định' });
   // The confirm dialog: press its "Xác nhận" button straight away.
   jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Xác nhận')?.onPress?.());
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
@@ -55,20 +59,53 @@ it('records that the decision of a paid fine was annulled, with a reason', async
       <WardFinanceDetailScreen />
     </QueryClientProvider>,
   );
+  return { correct, client };
+}
 
-  // Only the paid fine offers it. The unpaid one is paid into the Treasury, never at the ward.
-  const annulButtons = await screen.findAllByRole('button', { name: 'Quyết định đã bị huỷ' });
-  expect(annulButtons).toHaveLength(1);
+it('annuls a paid fine by a numbered decision, the Treasury refunding it', async () => {
+  const { correct, client } = await open('Chủ tịch UBND phường');
+
+  // Both fines offer it to the authority; the unpaid one is still paid into the Treasury, never at the ward.
+  const buttons = await screen.findAllByRole('button', { name: 'Huỷ / sửa quyết định' });
+  expect(buttons).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Thu tại chỗ' })).toBeNull();
   expect(screen.getByText(/phường không thu/)).toBeTruthy();
 
-  await fireEvent.press(annulButtons[0]!);
-  expect(screen.getByText('Ghi nhận quyết định đã bị huỷ')).toBeTruthy();
-  expect(screen.getByText(/do Kho bạc hoàn trả/)).toBeTruthy();
+  await fireEvent.press(buttons[0]!);
+  expect(screen.getByText('Huỷ hoặc sửa quyết định xử phạt')).toBeTruthy();
+  expect(screen.getByText(/do Kho bạc Nhà nước hoàn trả/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
 
-  await fireEvent.changeText(screen.getByLabelText('Lý do huỷ quyết định'), ' Toà huỷ quyết định ');
+  await fireEvent.changeText(screen.getByLabelText('Số quyết định huỷ bỏ / sửa đổi'), '09/QĐ-HB');
+  await fireEvent.changeText(screen.getByLabelText('Căn cứ huỷ / sửa (sai sót nào, phát hiện ra sao)'), ' Ghi sai hành vi trong biên bản ');
   await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
-  await waitFor(() => expect(annul).toHaveBeenCalledWith(7, 'Toà huỷ quyết định'));
+  await waitFor(() =>
+    expect(correct).toHaveBeenCalledWith(7, { change: 'ANNUL', newAmount: null, decisionNumber: '09/QĐ-HB', reason: 'Ghi sai hành vi trong biên bản' }),
+  );
+  client.clear();
+});
+
+it('amends a paid fine to a lower amount only', async () => {
+  const { correct, client } = await open('Chủ tịch UBND phường');
+
+  await fireEvent.press((await screen.findAllByRole('button', { name: 'Huỷ / sửa quyết định' }))[0]!);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Sửa số tiền phạt' }));
+  await fireEvent.changeText(screen.getByLabelText('Số quyết định huỷ bỏ / sửa đổi'), '10/QĐ-SĐ');
+  await fireEvent.changeText(screen.getByLabelText('Căn cứ huỷ / sửa (sai sót nào, phát hiện ra sao)'), 'Áp sai khung');
+  await fireEvent.changeText(screen.getByLabelText('Số tiền phạt đúng'), '3000000');
+  expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
+
+  await fireEvent.changeText(screen.getByLabelText('Số tiền phạt đúng'), '2000000');
+  await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() =>
+    expect(correct).toHaveBeenCalledWith(7, { change: 'AMEND', newAmount: 2_000_000, decisionNumber: '10/QĐ-SĐ', reason: 'Áp sai khung' }),
+  );
+  client.clear();
+});
+
+it('leaves the change to the person who imposed the fine', async () => {
+  const { client } = await open(null);
+  expect(await screen.findByText('Chỉ người đã ra quyết định xử phạt (hoặc người được giao) mới huỷ hoặc sửa quyết định.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Huỷ / sửa quyết định' })).toBeNull();
   client.clear();
 });
