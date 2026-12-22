@@ -5,14 +5,16 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button } from '@/components/common/Button';
 import { Icon } from '@/components/common/Icon';
+import { Banner } from '@/components/feedback/Banner';
 import { apiAssetUrl } from '@/core/api/asset-url';
-import type { SidewalkSlot, SidewalkZone } from '@/core/api/side-api';
+import type { SidewalkSlot, SidewalkZone, SlotViewerRelation } from '@/core/api/side-api';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { Plate } from '@/ui';
 import { formatVnd } from '@/utils/format';
 import { buildCorridor, type CorridorItem } from '../corridor-model';
 import { occupancyLabel } from '../plan-labels';
 import { deadlineText, formatHours, formatSize, rentPrice } from '../slot-format';
+import { OWN_LABELS, ownRelation } from '../slot-ownership';
 import { BUSINESS_CATEGORY_LABELS, slotDisplayState, type SlotCounts, type SlotDisplayState } from '../slot-stats';
 import { SLOT_STATE } from '../slot-tones';
 import { FEATURE_ICONS, FEATURE_LABELS } from '../slot-visuals';
@@ -116,19 +118,19 @@ function Fact({ icon, label }: { icon: { sf: string; md: string }; label: string
 
 /**
  * One slot in the route's list: its photo (or the bay drawn from above in its state's wash) with
- * the street plate on it, the rent in sign figures, size and hours, and its state. A slot the
- * caller holds is ringed in orange.
+ * the street plate on it, the rent in sign figures, size and hours, and its state. A slot that is
+ * the caller's own (rented, applied for, held) is ringed in orange and says so on its chip.
  */
 export function SlotRowCard({
   slot,
   state,
-  mine,
+  own = null,
   onPress,
 }: {
   slot: SidewalkSlot;
   state: SlotDisplayState;
-  /** The caller holds this slot. */
-  mine?: boolean;
+  /** How the caller stands to this slot (rents, applied for, holds); null when it is not theirs. */
+  own?: SlotViewerRelation | null;
   onPress: () => void;
 }) {
   const t = SLOT_STATE[state];
@@ -138,7 +140,7 @@ export function SlotRowCard({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Ô ${slot.slotCode}, ${t.label}${mine ? ', bạn đang giữ' : ''}, ${formatVnd(rentPrice(slot).amount)} một ${rentPrice(slot).unit}`}
+      accessibilityLabel={`Ô ${slot.slotCode}, ${own ? OWN_LABELS[own].spoken : t.label}, ${formatVnd(rentPrice(slot).amount)} một ${rentPrice(slot).unit}`}
       style={({ pressed }) => ({
         flexDirection: 'row',
         gap: 14,
@@ -146,7 +148,7 @@ export function SlotRowCard({
         borderRadius: radius.card,
         borderCurve: 'continuous',
         backgroundColor: colors.card,
-        borderWidth: mine ? 2 : 0,
+        borderWidth: own ? 2 : 0,
         borderColor: colors.cta,
         boxShadow: shadow.card,
         transform: [{ scale: pressed ? 0.985 : 1 }],
@@ -176,10 +178,10 @@ export function SlotRowCard({
       </View>
       <View style={{ flex: 1, gap: 6, paddingVertical: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-          {mine ? (
+          {own ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.full, paddingHorizontal: 9, minHeight: 24, backgroundColor: colors.cta }}>
               <Icon sf="bookmark.fill" md="bookmark" size={11} color={colors.white} />
-              <Text style={{ fontFamily: fonts.heavy, fontSize: 11.5, color: colors.white }}>Bạn đang giữ</Text>
+              <Text style={{ fontFamily: fonts.heavy, fontSize: 11.5, color: colors.white }}>{OWN_LABELS[own].chip}</Text>
             </View>
           ) : (
             <SlotStateChip state={state} small />
@@ -192,7 +194,7 @@ export function SlotRowCard({
         </View>
         <Text style={[text.caption, { color: colors.muted }]} numberOfLines={2}>
           {slot.businessCategory ? BUSINESS_CATEGORY_LABELS[slot.businessCategory] : 'Chưa phân ngành'}
-          {slot.tenantName ? `, hộ đang thuê: ${slot.tenantName}` : ''}
+          {slot.tenantName && own !== 'RENTING' ? `, hộ đang thuê: ${slot.tenantName}` : ''}
         </Text>
         <AmenityRow slot={slot} compact />
       </View>
@@ -332,7 +334,7 @@ function StreetStrip({
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: BAY_HEIGHT + 16, paddingVertical: 8, paddingHorizontal: 18 }}>
       {items.map((item) =>
         item.kind === 'slot' ? (
-          <Bay key={item.key} slot={item.placed.slot} along={item.placed.footprint.alongMeters} nowMs={nowMs} mine={held?.has(item.placed.slot.slotId) ?? false} onPress={onOpenSlot} />
+          <Bay key={item.key} slot={item.placed.slot} along={item.placed.footprint.alongMeters} nowMs={nowMs} own={ownRelation(item.placed.slot, held)} onPress={onOpenSlot} />
         ) : (
           <View
             key={item.key}
@@ -411,15 +413,16 @@ function Roadway({ length }: { length: number }) {
 const bayNumber = (code: string) => code.split('-').pop() || code;
 
 /** One bay on the pavement: its frontage to scale, its code, its state's paint (orange when it is yours). */
-function Bay({ slot, along, nowMs, mine, onPress }: { slot: SidewalkSlot; along: number; nowMs: number; mine: boolean; onPress?: (slotId: number) => void }) {
+function Bay({ slot, along, nowMs, own, onPress }: { slot: SidewalkSlot; along: number; nowMs: number; own: SlotViewerRelation | null; onPress?: (slotId: number) => void }) {
   const state = slotDisplayState(slot, nowMs);
+  const mine = own != null;
   const t = SLOT_STATE[state];
   return (
     <Pressable
       onPress={onPress ? () => onPress(slot.slotId) : undefined}
       disabled={!onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Ô ${slot.slotCode}, ${mine ? 'bạn đang giữ' : t.label}`}
+      accessibilityLabel={`Ô ${slot.slotCode}, ${own ? OWN_LABELS[own].spoken : t.label}`}
       style={({ pressed }) => ({
         width: Math.max(BAY_MIN, Math.round(along * PX_PER_METRE)),
         minHeight: BAY_HEIGHT,
@@ -449,6 +452,27 @@ function InfoPill({ icon, label, wash = colors.sunken, ink = colors.ink }: { ico
       <Icon sf={icon.sf} md={icon.md} size={13} color={ink} />
       <Text style={[{ fontFamily: fonts.semibold, fontSize: 13, color: ink }, tabular]}>{label}</Text>
     </View>
+  );
+}
+
+/**
+ * The slot is the vendor's own (rented, or applied for and waiting): say so and lead to its
+ * contract or application, in place of the rental counter.
+ */
+export function OwnSlotNotice({ relation }: { relation: 'RENTING' | 'APPLIED' }) {
+  const renting = relation === 'RENTING';
+  return (
+    <Banner
+      tone="brand"
+      icon={{ sf: 'bookmark.fill', md: 'bookmark' }}
+      title={OWN_LABELS[relation].chip}
+      action={{
+        label: renting ? 'Xem hợp đồng' : 'Xem đơn',
+        onPress: () => router.push((renting ? '/vendor/slots/contracts' : '/vendor/slots/rental-applications') as Href),
+      }}
+    >
+      {OWN_LABELS[relation].note}
+    </Banner>
   );
 }
 
