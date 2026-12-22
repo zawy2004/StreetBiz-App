@@ -22,7 +22,8 @@ import { LEGAL_ROUTES, SLOT_COMMITMENTS } from '@/features/legal/legal-content';
 import { useAuthStore } from '@/store/auth-store';
 import { colors, fonts, radius, shadow, sign, tabular, text } from '@/theme';
 import { formatVnd } from '@/utils/format';
-import { AmenityRow, EligibilityMissing, EligibilityOk, RentFigure, SlotStateChip } from '../components/SlotParts';
+import { AmenityRow, EligibilityMissing, EligibilityOk, OwnSlotNotice, RentFigure, SlotStateChip } from '../components/SlotParts';
+import { OWN_LABELS } from '../slot-ownership';
 import { HoldRing } from '../components/HoldRing';
 import { HOLD_WARNING_SECONDS } from '../plan-labels';
 import { formatAreaSqm, formatCountdown, formatHours, formatShortVnd, formatSize, hkdCode, secondsUntil } from '../slot-format';
@@ -233,7 +234,13 @@ function SlotDetail({ slot, zone, onRefresh, refreshing }: { slot: SidewalkSlot;
       {/* The street plate, large, across the photo's lower edge: the slot's name on the street */}
       <View style={{ marginTop: -38, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
         <BigPlate code={slot.slotCode} />
-        <View style={{ paddingBottom: 6 }}>
+        <View style={{ paddingBottom: 6, gap: 6, alignItems: 'flex-start' }}>
+          {slot.viewerRelation ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.full, paddingHorizontal: 9, minHeight: 24, backgroundColor: colors.cta }}>
+              <Icon sf="bookmark.fill" md="bookmark" size={11} color={colors.white} />
+              <Text style={{ fontFamily: fonts.heavy, fontSize: 11.5, color: colors.white }}>{OWN_LABELS[slot.viewerRelation].chip}</Text>
+            </View>
+          ) : null}
           <SlotStateChip state={state} />
         </View>
       </View>
@@ -268,7 +275,7 @@ function SlotDetail({ slot, zone, onRefresh, refreshing }: { slot: SidewalkSlot;
             rows={[
               { label: 'Giờ hoạt động', value: formatHours(slot.availableFrom, slot.availableTo) },
               { label: 'Ngành hàng', value: slot.businessCategory ? BUSINESS_CATEGORY_LABELS[slot.businessCategory] : 'Chưa phân ngành' },
-              slot.tenantName ? { label: 'Hộ đang thuê', value: slot.tenantName } : null,
+              slot.tenantName && slot.viewerRelation !== 'RENTING' ? { label: 'Hộ đang thuê', value: slot.tenantName } : null,
               { label: 'Hình thức', value: slot.rentalMode === 'EVENT' ? 'Khu sự kiện, thuê theo ngày' : 'Vị trí cố định, thuê theo tháng' },
             ]}
           />
@@ -279,7 +286,9 @@ function SlotDetail({ slot, zone, onRefresh, refreshing }: { slot: SidewalkSlot;
 
         <PlaceCard slot={slot} />
 
-        {canRent ? (
+        {slot.viewerRelation === 'RENTING' || slot.viewerRelation === 'APPLIED' ? (
+          <OwnSlotNotice relation={slot.viewerRelation} />
+        ) : canRent ? (
           registration ? (
             <RentalCounter
               slot={slot}

@@ -22,6 +22,7 @@ import { EligibilityMissing, SlotRowCard, ZonePlateCard } from '../components/Sl
 import { MySlotsHub, useMySlotsData } from '../components/MySlotsHub';
 import { DEFAULT_CENTER, DEFAULT_SPAN } from '../map-constants';
 import { formatCountdown, secondsUntil } from '../slot-format';
+import { ownRelation } from '../slot-ownership';
 import {
   BUSINESS_CATEGORY_LABELS,
   countSlots,
@@ -345,7 +346,7 @@ function ChooseSlots({ top }: { top: ReactNode }) {
           }
           renderItem={({ item }) => (
             <View style={{ paddingHorizontal: 20 }}>
-              <SlotRowCard slot={item} state={slotDisplayState(item, nowMs)} mine={myHeld.has(item.slotId)} onPress={() => openSlot(item.slotId)} />
+              <SlotRowCard slot={item} state={slotDisplayState(item, nowMs)} own={ownRelation(item, myHeld)} onPress={() => openSlot(item.slotId)} />
             </View>
           )}
           ListEmptyComponent={
@@ -609,7 +610,7 @@ function MapView({
       {slot ? (
         <View style={{ position: 'absolute', left: 12, right: 12, bottom: 16, gap: 8 }}>
           <View style={{ borderRadius: radius.card, boxShadow: shadow.raised }}>
-            <SlotRowCard slot={slot} state={slotDisplayState(slot, nowMs)} mine={myHeld.has(slot.slotId)} onPress={() => openSlot(slot.slotId)} />
+            <SlotRowCard slot={slot} state={slotDisplayState(slot, nowMs)} own={ownRelation(slot, myHeld)} onPress={() => openSlot(slot.slotId)} />
           </View>
           <Pressable
             onPress={() => onShowRoute(slot.zoneId)}
